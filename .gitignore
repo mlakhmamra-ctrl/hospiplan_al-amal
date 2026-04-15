@@ -1,0 +1,15 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
+db.sqlite3
+
+# Node
+node_modules/
+dist/
+.env.local
+
+# VS Code
+.vscode/settings.json

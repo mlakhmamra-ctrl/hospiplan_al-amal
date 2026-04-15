@@ -1,0 +1,66 @@
+# HospiPlan — Backend Django Phase 2
+
+## Prérequis
+- Python 3.11+
+- PostgreSQL 14+ avec la base Phase 1 déjà initialisée
+
+## Installation
+
+```bash
+cd backend
+python -m venv venv
+source venv/bin/activate        # Windows : venv\Scripts\activate
+pip install -r requirements.txt
+
+# Copier et remplir les variables d'environnement
+cp .env.example .env
+# → éditer DB_NAME, DB_USER, DB_PASSWORD, DB_HOST
+
+# Appliquer les migrations Django (tables Phase 1 déjà là → rien à créer)
+python manage.py migrate
+
+# Créer un superutilisateur (optionnel, pour /admin)
+python manage.py createsuperuser
+
+# Lancer le serveur de développement
+python manage.py runserver
+```
+
+## Endpoints API
+
+| Méthode | URL | Description |
+|---------|-----|-------------|
+| GET/POST | `/api/staff/` | Liste / créer soignants |
+| GET/PUT/PATCH/DELETE | `/api/staff/<id>/` | Détail soignant |
+| GET/POST | `/api/shifts/` | Liste / créer gardes |
+| GET/PUT/DELETE | `/api/shifts/<id>/` | Détail garde |
+| **GET/POST** | **`/api/assignments/`** | **Affectation (contraintes dures vérifiées)** |
+| DELETE | `/api/assignments/<id>/` | Supprimer affectation |
+| GET/POST | `/api/absences/` | Absences |
+| GET | `/api/services/` | Référentiel services |
+| GET | `/api/care-units/` | Référentiel unités |
+| GET | `/api/shift-types/` | Types de gardes |
+| GET | `/api/certifications/` | Certifications |
+| GET | `/api/roles/` | Rôles |
+| GET | `/api/rules/` | Règles légales |
+| GET | `/api/dashboard/` | KPIs tableau de bord |
+
+## Contraintes dures vérifiées à chaque POST /api/assignments/
+
+1. **CD-01** Soignant actif
+2. **CD-02** Pas d'absence déclarée couvrant ce créneau
+3. **CD-03** Pas de chevauchement horaire avec une autre garde
+4. **CD-04** Toutes les certifications requises (non expirées)
+5. **CD-05** Repos minimum respecté après la garde précédente
+6. **CD-06** Quota d'heures hebdomadaires non dépassé
+7. **CD-07** Garde de nuit autorisée par le contrat
+8. **CD-08** Contraintes impératives déclarées (Preference.is_hard_constraint=True)
+9. **CD-09** Nombre maximum de soignants sur ce poste non atteint
+
+En cas de violation → **HTTP 409 Conflict** avec :
+```json
+{
+  "error": "Contrainte(s) dure(s) violée(s)",
+  "violations": ["message violation 1", "message violation 2"]
+}
+```

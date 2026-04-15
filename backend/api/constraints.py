@@ -1,0 +1,323 @@
+"""
+constraints.py — HospiPlan Phase 2
+Validation des CONTRAINTES DURES avant toute affectation.
+
+Chaque fonction retourne (ok: bool, message: str).
+check_all_hard_constraints() appelle tout et lève une ValidationError
+avec la liste de toutes les violations détectées.
+"""
+from datetime import date, timedelta
+from django.core.exceptions import ValidationError
+from django.db import models
+from .models import (
+    Staff, Shift, ShiftAssignment, Absence, Contract, StaffCertification,
+    ShiftRequiredCertification, Preference, Rule, CertificationDependency,
+)
+
+
+# ─────────────────────────────────────────────────────────────
+# Helpers
+# ─────────────────────────────────────────────────────────────
+
+def _get_rule_value(rule_type: str, ref_date: date = None) -> float | None:
+    """Lit une règle depuis la table `rule` (configurable)."""
+    if ref_date is None:
+        ref_date = date.today()
+    qs = Rule.objects.filter(
+        rule_type=rule_type,
+        valid_from__lte=ref_date,
+    ).filter(
+        valid_to__isnull=True
+    ) | Rule.objects.filter(
+        rule_type=rule_type,
+        valid_from__lte=ref_date,
+        valid_to__gte=ref_date,
+    )
+    rule = qs.order_by('-valid_from').first()
+    return float(rule.value) if rule else None
+
+
+def get_all_implied_certifications(cert_ids: list[int]) -> set[int]:
+    """
+    Pour une liste d'IDs de certifs possédées, retourne l'ensemble 
+    incluant ces certifs et tous leurs prérequis (récursif).
+    Ex: Si 'Réa Avancée' nécessite 'Réa de base', et que staff a 'Réa Avancée',
+    cette fonction retourne les deux.
+    """
+    all_certs = set(cert_ids)
+    to_check = list(cert_ids)
+    
+    while to_check:
+        current_id = to_check.pop()
+        # On cherche les prérequis de cette certification (hiérarchie)
+        # La table certification_dependency lie parent -> required
+        dependencies = CertificationDependency.objects.filter(
+            parent_cert_id=current_id
+        ).values_list('required_cert_id', flat=True)
+        
+        for dep_id in dependencies:
+            if dep_id not in all_certs:
+                all_certs.add(dep_id)
+                to_check.append(dep_id)
+    return all_certs
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-01 : Soignant actif
+# ─────────────────────────────────────────────────────────────
+def check_staff_active(staff: Staff) -> tuple[bool, str]:
+    if not staff.is_active:
+        return False, f"{staff} est inactif(ve) et ne peut pas être affecté(e)."
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-02 : Absence déclarée
+# ─────────────────────────────────────────────────────────────
+def check_not_absent(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    shift_date = shift.start_datetime.date()
+    absence = Absence.objects.filter(
+        staff=staff,
+        start_date__lte=shift_date,
+    ).filter(
+        # actual_end_date si disponible, sinon expected_end_date
+        actual_end_date__gte=shift_date
+    ) | Absence.objects.filter(
+        staff=staff,
+        start_date__lte=shift_date,
+        actual_end_date__isnull=True,
+        expected_end_date__gte=shift_date,
+    )
+    if absence.exists():
+        ab = absence.first()
+        return False, (
+            f"{staff} est absent(e) du {ab.start_date} au "
+            f"{ab.actual_end_date or ab.expected_end_date} ({ab.absence_type.name})."
+        )
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-03 : Chevauchement de créneaux
+# ─────────────────────────────────────────────────────────────
+def check_no_overlap(staff: Staff, shift: Shift,
+                     exclude_assignment_id: int | None = None) -> tuple[bool, str]:
+    qs = ShiftAssignment.objects.filter(
+        staff=staff,
+        shift__start_datetime__lt=shift.end_datetime,
+        shift__end_datetime__gt=shift.start_datetime,
+    ).exclude(shift=shift)
+    if exclude_assignment_id:
+        qs = qs.exclude(id=exclude_assignment_id)
+
+    if qs.exists():
+        conflicting = qs.first().shift
+        return False, (
+            f"{staff} est déjà affecté(e) à '{conflicting}' "
+            f"({conflicting.start_datetime:%d/%m %H:%M}–{conflicting.end_datetime:%H:%M}), "
+            "ce qui chevauche ce créneau."
+        )
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-04 : Certifications requises (avec gestion de la hiérarchie)
+# ─────────────────────────────────────────────────────────────
+def check_certifications(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    shift_date = shift.start_datetime.date()
+    required_ids = list(
+        ShiftRequiredCertification.objects.filter(shift=shift)
+        .values_list('certification_id', flat=True)
+    )
+    if not required_ids:
+        return True, ""
+
+    # 1. Récupérer les certifs valides du soignant à la date T
+    owned_valid_ids = set(
+        StaffCertification.objects.filter(
+            staff=staff,
+            obtained_date__lte=shift_date,
+        ).filter(
+            models.Q(expiration_date__isnull=True) | models.Q(expiration_date__gt=shift_date)
+        ).values_list('certification_id', flat=True)
+    )
+
+    # 2. Étendre aux certifs implicites (hiérarchie)
+    # Si je possède "Réa Avancée", j'ai implicitement "Réa de Base"
+    all_owned_ids = get_all_implied_certifications(list(owned_valid_ids))
+
+    missing_ids = set(required_ids) - all_owned_ids
+    if missing_ids:
+        from .models import Certification
+        missing_names = list(
+            Certification.objects.filter(id__in=missing_ids).values_list('name', flat=True)
+        )
+        return False, (
+            f"{staff} ne possède pas (ou a une certification expirée) : "
+            f"{', '.join(missing_names)}."
+        )
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-05 : Repos minimum après garde précédente
+# ─────────────────────────────────────────────────────────────
+def check_rest_period(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    # Récupère le repos requis par le type de garde précédente (ou la règle légale)
+    prev_assignment = (
+        ShiftAssignment.objects.filter(
+            staff=staff,
+            shift__end_datetime__lte=shift.start_datetime,
+        )
+        .select_related('shift__shift_type')
+        .order_by('-shift__end_datetime')
+        .first()
+    )
+    if not prev_assignment:
+        return True, ""
+
+    prev_shift = prev_assignment.shift
+    rest_required = prev_shift.shift_type.rest_hours_required
+    if rest_required == 0:
+        return True, ""
+
+    # Fallback : règle légale si le modèle ne précise pas
+    if prev_shift.shift_type.night_shift:
+        legal = _get_rule_value('MIN_REST_AFTER_NIGHT', shift.start_datetime.date()) or 12
+    else:
+        legal = _get_rule_value('MIN_REST_HOURS', shift.start_datetime.date()) or 11
+
+    required_hours = max(rest_required, legal)
+    gap_hours = (shift.start_datetime - prev_shift.end_datetime).total_seconds() / 3600
+
+    if gap_hours < required_hours:
+        return False, (
+            f"Repos insuffisant pour {staff} : {gap_hours:.1f}h après '{prev_shift}', "
+            f"minimum requis : {required_hours}h."
+        )
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-06 : Quota hebdomadaire d'heures
+# ─────────────────────────────────────────────────────────────
+def check_weekly_hours(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    contract = staff.contracts.filter(end_date__isnull=True).first()
+    if not contract:
+        return True, ""   # pas de contrat actif → pas de plafond vérifiable
+
+    # Semaine ISO contenant le shift
+    shift_date = shift.start_datetime.date()
+    week_start = shift_date - timedelta(days=shift_date.weekday())
+    week_end   = week_start + timedelta(days=6)
+
+    existing_hours = sum(
+        (a.shift.end_datetime - a.shift.start_datetime).total_seconds() / 3600
+        for a in ShiftAssignment.objects.filter(
+            staff=staff,
+            shift__start_datetime__date__range=(week_start, week_end),
+        ).select_related('shift')
+    )
+    shift_hours = (shift.end_datetime - shift.start_datetime).total_seconds() / 3600
+    total_hours = existing_hours + shift_hours
+
+    max_hours = contract.contract_type.max_hours_per_week * contract.workload_percent / 100
+    if total_hours > max_hours:
+        return False, (
+            f"Dépassement du quota hebdomadaire pour {staff} : "
+            f"{total_hours:.1f}h > {max_hours:.1f}h autorisées (contrat {contract.workload_percent}%)."
+        )
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-07 : Autorisation garde de nuit selon contrat
+# ─────────────────────────────────────────────────────────────
+def check_night_shift_allowed(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    if not shift.shift_type.night_shift:
+        return True, ""
+
+    contract = staff.contracts.filter(end_date__isnull=True).select_related('contract_type').first()
+    if contract and not contract.contract_type.night_shift_allowed:
+        return False, (
+            f"{staff} (contrat '{contract.contract_type.name}') "
+            "n'est pas autorisé(e) à effectuer des gardes de nuit."
+        )
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-08 : Contraintes impératives déclarées (Preference)
+# ─────────────────────────────────────────────────────────────
+def check_hard_preferences(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    shift_date = shift.start_datetime.date()
+    shift_dow  = shift.start_datetime.weekday()  # 0=lundi … 6=dimanche
+
+    hard_prefs = Preference.objects.filter(
+        staff=staff,
+        is_hard_constraint=True,
+        start_date__lte=shift_date,
+    ).filter(
+        end_date__isnull=True
+    ) | Preference.objects.filter(
+        staff=staff,
+        is_hard_constraint=True,
+        start_date__lte=shift_date,
+        end_date__gte=shift_date,
+    )
+
+    violations = []
+    for pref in hard_prefs:
+        ptype = (pref.type or '').upper()
+        if ptype == 'REFUS_NUIT' and shift.shift_type.night_shift:
+            violations.append(pref.description or "Refus des gardes de nuit déclaré.")
+        elif ptype == 'REFUS_WEEKEND' and shift.shift_type.weekend_shift:
+            violations.append(pref.description or "Refus des week-ends déclaré.")
+        elif ptype == 'REFUS_VENDREDI' and shift_dow == 4:   # vendredi
+            violations.append(pref.description or "Contrainte impérative vendredi.")
+
+    if violations:
+        return False, " | ".join(violations)
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# CD-09 : Seuil maximal de personnel qualifié dans le service
+#          (contrôle que max_staff n'est pas encore atteint)
+# ─────────────────────────────────────────────────────────────
+def check_max_staff(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    if shift.max_staff is None:
+        return True, ""
+    current = ShiftAssignment.objects.filter(shift=shift).count()
+    if current >= shift.max_staff:
+        return False, (
+            f"Le poste '{shift}' est déjà plein "
+            f"({current}/{shift.max_staff} soignants assignés)."
+        )
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────
+# Point d'entrée unique
+# ─────────────────────────────────────────────────────────────
+def check_all_hard_constraints(staff: Staff, shift: Shift,
+                                exclude_assignment_id: int | None = None):
+    """
+    Vérifie toutes les contraintes dures.
+    Lève django.core.exceptions.ValidationError avec la liste des violations.
+    """
+    checks = [
+        check_staff_active(staff),
+        check_not_absent(staff, shift),
+        check_no_overlap(staff, shift, exclude_assignment_id),
+        check_certifications(staff, shift),
+        check_rest_period(staff, shift),
+        check_weekly_hours(staff, shift),
+        check_night_shift_allowed(staff, shift),
+        check_hard_preferences(staff, shift),
+        check_max_staff(staff, shift),
+    ]
+
+    violations = [msg for ok, msg in checks if not ok]
+    if violations:
+        raise ValidationError(violations)
