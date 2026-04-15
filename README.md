@@ -28,8 +28,9 @@ Le moyen le plus simple de lancer le projet complet est d'utiliser **Docker Comp
     ```
 
 3.  **Initialisation de la base de données** (à faire une seule fois) :
-    Les migrations s'exécutent automatiquement. Pour créer un accès administrateur :
+    Les migrations s'exécutent automatiquement. Pour peupler la base avec des données de test et créer un administrateur :
     ```bash
+    docker exec -it hospiplan_api python manage.py seed_data
     docker exec -it hospiplan_api python manage.py createsuperuser
     ```
 
