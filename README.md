@@ -99,7 +99,7 @@ Le moteur `engine_ga.py` implémente un **Algorithme Génétique** qui :
 
 ---
 
-## 👨‍💻 Livrables Phase 2
+## 👨‍💻 Livrables 
 - [x] Versionnement propre via Git.
 - [x] Dockerisation (Compose + Dockerfiles).
 - [x] Documentation d'installation complète.
