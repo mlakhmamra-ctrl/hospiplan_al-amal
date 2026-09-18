@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Routes, Route } from 'react-router-dom';
 import Layout     from './components/Layout';
 import Dashboard  from './pages/Dashboard';
 import StaffPage  from './pages/StaffPage';
@@ -9,8 +9,9 @@ import CertificationsPage from './pages/CertificationsPage';
 import PlanningPage from './pages/PlanningPage';
 
 export default function App() {
+  const Router = import.meta.env.VITE_DEMO_MODE === 'true' ? HashRouter : BrowserRouter;
   return (
-    <BrowserRouter>
+    <Router>
       <Layout>
         <Routes>
           <Route path="/"              element={<Dashboard />} />
@@ -22,6 +23,6 @@ export default function App() {
           <Route path="/planning"      element={<PlanningPage />} />
         </Routes>
       </Layout>
-    </BrowserRouter>
+    </Router>
   );
 }

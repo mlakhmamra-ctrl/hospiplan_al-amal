@@ -1,8 +1,10 @@
 import axios from 'axios';
+import { demoAdapter } from './demoAdapter';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
   headers: { 'Content-Type': 'application/json' },
+  adapter: import.meta.env.VITE_DEMO_MODE === 'true' ? demoAdapter : undefined,
 });
 
 api.interceptors.response.use(
