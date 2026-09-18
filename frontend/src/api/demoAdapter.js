@@ -7,7 +7,37 @@ const certifications = ['Urgences vitales', 'Réanimation', 'Pédiatrie avancée
 const absenceTypes = ['Congé annuel', 'Maladie', 'Formation', 'Congé maternité'].map((name, index) => ({ id: index + 1, name, impacts_quota: true }));
 const careUnits = [[1, 'Urgences Adultes'], [2, 'Hospitalisation Cardiologie'], [3, 'Pédiatrie générale'], [4, 'Maternité'], [5, 'Soins intensifs'], [6, 'Médecine interne']].map(([service, name], index) => ({ id: index + 1, service, service_name: services[service - 1].name, name }));
 const shiftTypes = [{ id: 1, name: 'Jour', duration_hours: 12, night_shift: false }, { id: 2, name: 'Nuit', duration_hours: 12, night_shift: true }].map(x => ({ ...x, extra_pay_percent: 0, weekend_shift: false, on_call: false, rest_hours_required: 11 }));
-let staff = [['Fatima', 'El Amrani', 'Médecin', 'Urgences'], ['Karim', 'Tazi', 'IDE', 'Réanimation'], ['Hind', 'Moussaoui', 'IDE', 'Cardiologie'], ['Yassine', 'Alaoui', 'Aide-Soignant', 'Urgences'], ['Nawal', 'Ezzoubeir', 'Sage-Femme', 'Maternité'], ['Omar', 'Alaoui', 'Médecin', 'Pédiatrie'], ['Salma', 'Bennani', 'IDE', 'Médecine Générale'], ['Mehdi', 'Filali', 'Cadre de Santé', 'Urgences']].map(([first_name, last_name, role, service], index) => ({ id: index + 1, first_name, last_name, email: `${first_name}.${last_name}`.toLowerCase() + '@al-amal.ma', phone: '06 00 00 00 00', is_active: true, hire_date: `202${index % 4}-0${(index % 8) + 1}-15`, roles: [role], service, active_contract: { type: 'CDI', workload_percent: 100 } }));
+const originalStaff = [
+  ['Fatima', 'El Amrani', 'f.elamrani@hospi.ma', '0661001001', '2015-03-01', 'Médecin'],
+  ['Youssef', 'Benali', 'y.benali@hospi.ma', '0661001002', '2018-06-15', 'Médecin'],
+  ['Nadia', 'Cherkaoui', 'n.cherkaoui@hospi.ma', '0661001003', '2017-09-01', 'IDE'],
+  ['Karim', 'Tazi', 'k.tazi@hospi.ma', '0661001004', '2020-01-10', 'IDE'],
+  ['Hind', 'Moussaoui', 'h.moussaoui@hospi.ma', '0661001005', '2019-04-22', 'IDE'],
+  ['Omar', 'Alaoui', 'o.alaoui@hospi.ma', '0661001006', '2016-11-05', 'Médecin'],
+  ['Samira', 'Rachidi', 's.rachidi@hospi.ma', '0661001007', '2021-02-01', 'Aide-Soignant'],
+  ['Mehdi', 'Filali', 'm.filali@hospi.ma', '0661001008', '2014-07-01', 'Médecin'],
+  ['Zineb', 'Lahlou', 'z.lahlou@hospi.ma', '0661001009', '2022-09-15', 'Aide-Soignant'],
+  ['Rachid', 'Benhaddou', 'r.benhaddou@hospi.ma', '0661001010', '2013-01-20', 'Médecin'],
+  ['Asmaa', 'Kettani', 'a.kettani@hospi.ma', '0661001011', '2020-05-10', 'Sage-Femme'],
+  ['Said', 'Idrissi', 's.idrissi@hospi.ma', '0661001012', '2010-03-01', 'IDE'],
+  ['Loubna', 'Zeroual', 'l.zeroual@hospi.ma', '0661001013', '2023-01-15', 'IDE'],
+  ['Amine', 'Sabir', 'a.sabir@hospi.ma', '0661001014', '2019-08-01', 'IDE'],
+  ['Houda', 'Mansouri', 'h.mansouri@hospi.ma', '0661001015', '2017-12-01', 'Sage-Femme'],
+  ['Tariq', 'El Fassi', 't.elfassi@hospi.ma', '0661001016', '2018-03-01', 'Médecin'],
+  ['Malika', 'Bouazza', 'm.bouazza@hospi.ma', '0661001017', '2015-06-01', 'IDE'],
+  ['Hassan', 'Raji', 'h.raji@hospi.ma', '0661001018', '2021-11-01', 'Aide-Soignant'],
+  ['Nawal', 'Ezzoubeir', 'n.ezzoubeir@hospi.ma', '0661001019', '2016-04-01', 'IDE'],
+  ['Soufiane', 'Amhaouch', 's.amhaouch@hospi.ma', '0661001020', '2022-06-01', 'IDE'],
+];
+const bulkFirstNames = ['Mohamed', 'Fatima', 'Ahmed', 'Khadija', 'Youssef', 'Layla', 'Omar', 'Nadia', 'Hassan', 'Sara'];
+const bulkRoles = ['Médecin', 'Médecin', 'Médecin', 'IDE', 'IDE', 'IDE', 'IDE', 'Aide-Soignant', 'Aide-Soignant', 'Sage-Femme'];
+let staff = [
+  ...originalStaff.map(([first_name, last_name, email, phone, hire_date, role], index) => ({ id: index + 1, first_name, last_name, email, phone, is_active: index !== 11, hire_date, roles: index === 7 ? ['Médecin', 'Cadre de Santé'] : [role], service: services[index % services.length].name, active_contract: { type: 'CDI', workload_percent: 100 } })),
+  ...Array.from({ length: 500 }, (_, index) => {
+    const id = index + 21; const group = id % 10;
+    return { id, first_name: bulkFirstNames[group], last_name: `Bulk_${id}`, email: `bulk${id}@hospiplan.ma`, phone: `066${String(id).padStart(7, '0')}`, is_active: id % 20 !== 0, hire_date: `${2016 + (id % 10)}-${String((id % 12) + 1).padStart(2, '0')}-15`, roles: [bulkRoles[group]], service: services[id % services.length].name, active_contract: { type: 'CDI', workload_percent: 100 } };
+  }),
+];
 let shifts = [[1, 1, '2026-09-21T07:00:00', '2026-09-21T19:00:00', 4, 4], [1, 2, '2026-09-21T19:00:00', '2026-09-22T07:00:00', 3, 2], [2, 1, '2026-09-22T07:00:00', '2026-09-22T19:00:00', 3, 3], [5, 2, '2026-09-22T19:00:00', '2026-09-23T07:00:00', 4, 3]].map(([care_unit, shift_type, start_datetime, end_datetime, min_staff, assigned_count], index) => ({ id: index + 1, care_unit, care_unit_name: careUnits[care_unit - 1].name, service_name: careUnits[care_unit - 1].service_name, shift_type, shift_type_name: shiftTypes[shift_type - 1].name, is_night: shiftTypes[shift_type - 1].night_shift, is_weekend: false, start_datetime, end_datetime, min_staff, max_staff: null, assigned_count, required_certifications: [] }));
 let assignments = [[1, 1], [1, 4], [2, 2], [3, 3]].map(([shift, person], index) => ({ id: index + 1, shift, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, shift_info: { care_unit: shifts[shift - 1].care_unit_name, service: shifts[shift - 1].service_name, start: shifts[shift - 1].start_datetime, end: shifts[shift - 1].end_datetime, type: shifts[shift - 1].shift_type_name }, assigned_at: '2026-09-18T10:00:00Z' }));
 let absences = [[3, 2, '2026-09-16', '2026-09-22', false], [7, 1, '2026-09-21', '2026-09-28', true], [5, 4, '2026-10-02', '2026-10-16', true]].map(([person, absence_type, start_date, expected_end_date, is_planned], index) => ({ id: index + 1, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, absence_type, absence_type_name: absenceTypes[absence_type - 1].name, start_date, expected_end_date, actual_end_date: null, is_planned }));
