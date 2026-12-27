@@ -3,13 +3,53 @@ engine_ga.py — HospiPlan Phase 3 (Version Ultra-Optimisée)
 Moteur d'optimisation par ALGORITHME GÉNÉTIQUE.
 """
 import random
-from datetime import date, timedelta
-from django.db import transaction
+from datetime import timedelta
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.core.exceptions import ValidationError
 
 from .models import Staff, Shift, ShiftAssignment, Absence, StaffCertification, ShiftRequiredCertification, CertificationDependency, Rule, Preference
+from .constraints import (
+    _get_rule_value, check_all_hard_constraints, hard_preference_violation, required_rest_hours,
+)
 from .soft_constraints import evaluate_fitness
+
+
+def _week_start(day):
+    return day - timedelta(days=day.weekday())
+
+
+class _Roster:
+    """Gardes déjà attribuées à chaque soignant, pour vérifier les contraintes dynamiques."""
+
+    def __init__(self, engine):
+        self.engine = engine
+        self.added = {}   # staff_id -> [Shift]
+        self.hours = {}   # (staff_id, lundi) -> heures ajoutées
+
+    def can_add(self, staff_id, shift):
+        engine = self.engine
+        week = _week_start(shift.start_datetime.date())
+        max_hours = engine.max_hours.get(staff_id)
+        if max_hours is not None:
+            hours = (engine.base_hours.get((staff_id, week), 0)
+                     + self.hours.get((staff_id, week), 0) + _duration(shift))
+            if hours > max_hours:
+                return False
+        for planned in (engine.base_shifts.get(staff_id, ()), self.added.get(staff_id, ())):
+            for other in planned:
+                if not engine.compatible(other, shift):
+                    return False
+        return True
+
+    def add(self, staff_id, shift):
+        self.added.setdefault(staff_id, []).append(shift)
+        key = (staff_id, _week_start(shift.start_datetime.date()))
+        self.hours[key] = self.hours.get(key, 0) + _duration(shift)
+
+
+def _duration(shift):
+    return (shift.end_datetime - shift.start_datetime).total_seconds() / 3600
 
 
 class HospiGA:
@@ -89,6 +129,41 @@ class HospiGA:
             'rules': rules
         }
 
+        # Préférences impératives (contraintes dures)
+        self.hard_prefs_by_staff = {}
+        for p in Preference.objects.filter(is_hard_constraint=True, start_date__lte=end_date).filter(
+            Q(end_date__isnull=True) | Q(end_date__gte=start_date)
+        ):
+            self.hard_prefs_by_staff.setdefault(p.staff_id, []).append(p)
+
+        # Quota hebdomadaire selon le contrat actif
+        self.max_hours = {}
+        for s in self.all_staff:
+            contract = next((c for c in s.contracts.all() if c.end_date is None), None)
+            if contract:
+                self.max_hours[s.id] = (
+                    contract.contract_type.max_hours_per_week * contract.workload_percent / 100
+                )
+
+        # Affectations existantes, avec une semaine de marge pour les repos et quotas
+        self.base_shifts = {}
+        self.base_hours = {}
+        margin_start = _week_start(start_date) - timedelta(days=7)
+        margin_end = _week_start(end_date) + timedelta(days=13)
+        nearby = {s.id: s for s in Shift.objects.filter(
+            start_datetime__date__range=(margin_start, margin_end)
+        ).select_related('shift_type')}
+        for staff_id, shift_id in ShiftAssignment.objects.filter(
+            shift__in=nearby.keys(), staff__is_active=True
+        ).values_list('staff_id', 'shift_id'):
+            shift = nearby[shift_id]
+            self.base_shifts.setdefault(staff_id, []).append(shift)
+            key = (staff_id, _week_start(shift.start_datetime.date()))
+            self.base_hours[key] = self.base_hours.get(key, 0) + _duration(shift)
+
+        self._rule_cache = {}
+        self._compatible_cache = {}
+
         # 2. PRÉ-CALCUL DE L'ÉLIGIBILITÉ (DURES STATIQUES)
         self.eligible_map = {}
         for s in self.target_shifts:
@@ -98,6 +173,28 @@ class HospiGA:
                 if self._check_eligible_static(staff, s, req_certs):
                     eligible.append(staff.id)
             self.eligible_map[s.id] = eligible
+
+        # Les postes ayant le moins de candidats sont pourvus en premier
+        self.fill_order = sorted(
+            range(len(self.target_shifts)),
+            key=lambda i: len(self.eligible_map[self.target_shifts[i].id]),
+        )
+
+    def _rule(self, name, day):
+        if (name, day) not in self._rule_cache:
+            self._rule_cache[name, day] = _get_rule_value(name, day)
+        return self._rule_cache[name, day]
+
+    def compatible(self, a, b):
+        """Deux gardes peuvent-elles être tenues par la même personne (ni chevauchement, ni repos trop court) ?"""
+        key = (a.id, b.id) if a.id < b.id else (b.id, a.id)
+        if key not in self._compatible_cache:
+            first, second = sorted((a, b), key=lambda s: s.start_datetime)
+            gap = (second.start_datetime - first.end_datetime).total_seconds() / 3600
+            self._compatible_cache[key] = a.id != b.id and gap >= required_rest_hours(
+                first.shift_type, second.start_datetime.date(), self._rule
+            )
+        return self._compatible_cache[key]
 
     def _check_eligible_static(self, staff, shift, req_certs):
         # 1. Actif
@@ -135,12 +232,39 @@ class HospiGA:
         if shift.shift_type.night_shift:
             contract = next((c for c in staff.contracts.all() if c.end_date is None), None)
             if contract and not contract.contract_type.night_shift_allowed: return False
-            
+
+        # 5. Préférences impératives
+        for pref in self.hard_prefs_by_staff.get(staff.id, []):
+            if pref.start_date <= s_date and (not pref.end_date or pref.end_date >= s_date):
+                if hard_preference_violation(pref, shift): return False
+
         return True
 
     def create_individual(self):
-        return [random.choice(self.eligible_map[s.id]) if self.eligible_map.get(s.id) else None 
-                for s in self.target_shifts]
+        return self._repair([None] * len(self.target_shifts))
+
+    def _repair(self, individual):
+        """
+        Rend un planning réalisable : retire les affectations qui violent une contrainte
+        dure, puis tente de pourvoir les postes vides. Un poste impossible reste à None.
+        """
+        roster = _Roster(self)
+        repaired = [None] * len(individual)
+        for i in self.fill_order:
+            sid = individual[i]
+            if sid is not None and roster.can_add(sid, self.target_shifts[i]):
+                repaired[i] = sid
+                roster.add(sid, self.target_shifts[i])
+        for i in self.fill_order:
+            if repaired[i] is None:
+                shift = self.target_shifts[i]
+                candidates = self.eligible_map[shift.id]
+                for sid in random.sample(candidates, len(candidates)):
+                    if roster.can_add(sid, shift):
+                        repaired[i] = sid
+                        roster.add(sid, shift)
+                        break
+        return repaired
 
     def get_fitness(self, individual):
         assignments_data = []
@@ -168,7 +292,7 @@ class HospiGA:
                     c1, c2 = p1[:], p2[:]
                 if random.random() < 0.2: self._mutate_ind(c1)
                 if random.random() < 0.2: self._mutate_ind(c2)
-                new_population.extend([c1, c2])
+                new_population.extend([self._repair(c1), self._repair(c2)])
             population = new_population[:self.pop_size]
             
         best_score, best_ind = sorted([(self.get_fitness(ind), ind) for ind in population], key=lambda x: x[0])[0]
@@ -190,16 +314,46 @@ class HospiGA:
         if candidates: individual[idx] = random.choice(candidates)
 
 
-@transaction.atomic
 def save_planning(assignments_list):
+    """
+    Enregistre les affectations valides et retourne (nombre créé, liste des refus).
+    Chaque affectation a son propre point de sauvegarde : un refus n'annule pas les autres.
+    """
     created = 0
-    for item in assignments_list:
-        try:
-            from .constraints import check_all_hard_constraints
-            staff = Staff.objects.get(pk=item['staff_id'])
-            shift = Shift.objects.get(pk=item['shift_id'])
-            check_all_hard_constraints(staff, shift)
-            ShiftAssignment.objects.create(staff=staff, shift=shift)
-            created += 1
-        except (ValidationError, Exception): continue
-    return created
+    rejected = []
+
+    def reject(item, reasons):
+        info = item if isinstance(item, dict) else {}
+        rejected.append({
+            'staff_id': info.get('staff_id'),
+            'staff_name': info.get('staff_name'),
+            'shift_id': info.get('shift_id'),
+            'shift_info': info.get('shift_info'),
+            'reasons': reasons,
+        })
+
+    with transaction.atomic():
+        for item in assignments_list:
+            try:
+                staff = Staff.objects.get(pk=item['staff_id'])
+                shift = Shift.objects.select_related(
+                    'shift_type', 'care_unit__service'
+                ).get(pk=item['shift_id'])
+            except (KeyError, TypeError, ValueError):
+                reject(item, ["Affectation mal formée : staff_id et shift_id sont requis."])
+                continue
+            except (Staff.DoesNotExist, Shift.DoesNotExist):
+                reject(item, ["Soignant ou garde introuvable."])
+                continue
+
+            try:
+                check_all_hard_constraints(staff, shift)
+                with transaction.atomic():
+                    ShiftAssignment.objects.create(staff=staff, shift=shift)
+            except ValidationError as exc:
+                reject(item, exc.messages)
+            except IntegrityError:
+                reject(item, [f"{staff} est déjà affecté(e) à cette garde."])
+            else:
+                created += 1
+    return created, rejected

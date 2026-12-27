@@ -295,19 +295,27 @@ class PlanningGenerateView(APIView):
             'period': f"{start_date} au {end_date}",
             'score': score,
             'assignments_count': len(results),
+            'unfilled_count': len(engine.target_shifts) - len(results),
             'preview': results
         })
 
 class PlanningSaveView(APIView):
     def post(self, request):
         assignments = request.data.get('assignments', [])
-        if not assignments:
+        if not isinstance(assignments, list) or not assignments:
             return Response({'error': 'Aucune affectation à enregistrer'}, status=400)
-            
-        created_count = save_planning(assignments)
+
+        created_count, rejected = save_planning(assignments)
+        if created_count == 0:
+            return Response({
+                'error': 'Aucune affectation enregistrée',
+                'violations': list(dict.fromkeys(m for r in rejected for m in r['reasons'])),
+                'rejected': rejected,
+            }, status=status.HTTP_409_CONFLICT)
         return Response({
-            'message': f"{created_count} affectations enregistrées avec succès.",
-            'count': created_count
+            'message': f"{created_count} affectation(s) enregistrée(s), {len(rejected)} refusée(s).",
+            'count': created_count,
+            'rejected': rejected,
         })
 
 class ServiceAssignmentCreate(generics.CreateAPIView):

@@ -160,41 +160,45 @@ def check_certifications(staff: Staff, shift: Shift) -> tuple[bool, str]:
 
 
 # ─────────────────────────────────────────────────────────────
-# CD-05 : Repos minimum après garde précédente
+# CD-05 : Repos minimum entre deux gardes
 # ─────────────────────────────────────────────────────────────
-def check_rest_period(staff: Staff, shift: Shift) -> tuple[bool, str]:
-    # Récupère le repos requis par le type de garde précédente (ou la règle légale)
-    prev_assignment = (
-        ShiftAssignment.objects.filter(
-            staff=staff,
-            shift__end_datetime__lte=shift.start_datetime,
-        )
-        .select_related('shift__shift_type')
-        .order_by('-shift__end_datetime')
-        .first()
-    )
-    if not prev_assignment:
-        return True, ""
-
-    prev_shift = prev_assignment.shift
-    rest_required = prev_shift.shift_type.rest_hours_required
-    if rest_required == 0:
-        return True, ""
-
-    # Fallback : règle légale si le modèle ne précise pas
-    if prev_shift.shift_type.night_shift:
-        legal = _get_rule_value('MIN_REST_AFTER_NIGHT', shift.start_datetime.date()) or 12
+def required_rest_hours(shift_type, ref_date: date, get_rule=_get_rule_value) -> float:
+    """Repos dû après une garde de ce type (0 = aucun repos exigé, ex. astreinte)."""
+    if shift_type.rest_hours_required == 0:
+        return 0
+    if shift_type.night_shift:
+        legal = get_rule('MIN_REST_AFTER_NIGHT', ref_date) or 12
     else:
-        legal = _get_rule_value('MIN_REST_HOURS', shift.start_datetime.date()) or 11
+        legal = get_rule('MIN_REST_HOURS', ref_date) or 11
+    return max(shift_type.rest_hours_required, legal)
 
-    required_hours = max(rest_required, legal)
-    gap_hours = (shift.start_datetime - prev_shift.end_datetime).total_seconds() / 3600
 
-    if gap_hours < required_hours:
-        return False, (
-            f"Repos insuffisant pour {staff} : {gap_hours:.1f}h après '{prev_shift}', "
-            f"minimum requis : {required_hours}h."
-        )
+def check_rest_period(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    """Vérifie le repos avant la garde ET avant la garde suivante déjà planifiée."""
+    assignments = ShiftAssignment.objects.filter(staff=staff).select_related(
+        'shift__shift_type', 'shift__care_unit__service'
+    )
+    previous = assignments.filter(
+        shift__end_datetime__lte=shift.start_datetime
+    ).order_by('-shift__end_datetime').first()
+    following = assignments.filter(
+        shift__start_datetime__gte=shift.end_datetime
+    ).order_by('shift__start_datetime').first()
+
+    pairs = []
+    if previous:
+        pairs.append((previous.shift, shift))
+    if following:
+        pairs.append((shift, following.shift))
+
+    for first, second in pairs:
+        required_hours = required_rest_hours(first.shift_type, second.start_datetime.date())
+        gap_hours = (second.start_datetime - first.end_datetime).total_seconds() / 3600
+        if gap_hours < required_hours:
+            return False, (
+                f"Repos insuffisant pour {staff} : {gap_hours:.1f}h entre '{first}' "
+                f"et '{second}', minimum requis : {required_hours}h."
+            )
     return True, ""
 
 
@@ -249,9 +253,20 @@ def check_night_shift_allowed(staff: Staff, shift: Shift) -> tuple[bool, str]:
 # ─────────────────────────────────────────────────────────────
 # CD-08 : Contraintes impératives déclarées (Preference)
 # ─────────────────────────────────────────────────────────────
+def hard_preference_violation(pref: Preference, shift: Shift) -> str | None:
+    """Message de violation si la préférence impérative interdit cette garde."""
+    ptype = (pref.type or '').upper()
+    if ptype == 'REFUS_NUIT' and shift.shift_type.night_shift:
+        return pref.description or "Refus des gardes de nuit déclaré."
+    if ptype == 'REFUS_WEEKEND' and shift.shift_type.weekend_shift:
+        return pref.description or "Refus des week-ends déclaré."
+    if ptype == 'REFUS_VENDREDI' and shift.start_datetime.weekday() == 4:
+        return pref.description or "Contrainte impérative vendredi."
+    return None
+
+
 def check_hard_preferences(staff: Staff, shift: Shift) -> tuple[bool, str]:
     shift_date = shift.start_datetime.date()
-    shift_dow  = shift.start_datetime.weekday()  # 0=lundi … 6=dimanche
 
     hard_prefs = Preference.objects.filter(
         staff=staff,
@@ -266,16 +281,9 @@ def check_hard_preferences(staff: Staff, shift: Shift) -> tuple[bool, str]:
         end_date__gte=shift_date,
     )
 
-    violations = []
-    for pref in hard_prefs:
-        ptype = (pref.type or '').upper()
-        if ptype == 'REFUS_NUIT' and shift.shift_type.night_shift:
-            violations.append(pref.description or "Refus des gardes de nuit déclaré.")
-        elif ptype == 'REFUS_WEEKEND' and shift.shift_type.weekend_shift:
-            violations.append(pref.description or "Refus des week-ends déclaré.")
-        elif ptype == 'REFUS_VENDREDI' and shift_dow == 4:   # vendredi
-            violations.append(pref.description or "Contrainte impérative vendredi.")
-
+    violations = [
+        msg for pref in hard_prefs if (msg := hard_preference_violation(pref, shift))
+    ]
     if violations:
         return False, " | ".join(violations)
     return True, ""

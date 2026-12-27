@@ -7,12 +7,13 @@ export default function PlanningPage() {
   const [result, setResult]   = useState(null);
   const [saving, setSaving]   = useState(false);
   const [message, setMessage] = useState(null);
+  const [rejected, setRejected] = useState([]);
 
   const generate = async () => {
     if (!dates.start || !dates.end) {
       alert("Sélectionnez les dates de début et de fin."); return;
     }
-    setLoading(true); setMessage(null);
+    setLoading(true); setMessage(null); setRejected([]);
     try {
       const res = await api.post('/plannings/generate/', {
         start_date: dates.start,
@@ -32,6 +33,7 @@ export default function PlanningPage() {
         assignments: result.preview
       });
       setMessage(res.data.message);
+      setRejected(res.data.rejected || []);
       setResult(null);
     } catch(e) {
       alert(e.message);
@@ -66,12 +68,30 @@ export default function PlanningPage() {
 
       {message && <div className="alert alert-success" style={{marginBottom:20}}>{message}</div>}
 
+      {rejected.length > 0 && (
+        <div className="alert alert-error" style={{marginBottom:20}}>
+          <div style={{fontWeight:600}}>Affectations refusées</div>
+          <ul style={{paddingLeft:16,marginTop:6,lineHeight:1.8}}>
+            {rejected.map((r,i) => (
+              <li key={i}>
+                {r.staff_name || `Soignant ${r.staff_id ?? '?'}`} — {r.shift_info || `garde ${r.shift_id ?? '?'}`} : {r.reasons.join(' ')}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {result && (
         <div className="card" style={{padding:0}}>
           <div style={{padding:'16px 24px',borderBottom:'1px solid #f0f3f7',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
             <div>
               <div style={{fontSize:14,fontWeight:600}}>Proposition de planning</div>
               <div style={{fontSize:12,color:'#8a96a8'}}>Fitness Score: <b style={{color:'#2c3e50'}}>{result.score}</b> (plus bas est meilleur)</div>
+              {result.unfilled_count > 0 && (
+                <div style={{fontSize:12,color:'#e24b4a',marginTop:4}}>
+                  {result.unfilled_count} poste(s) non pourvu(s) : aucun soignant disponible ne respecte toutes les contraintes.
+                </div>
+              )}
             </div>
             <button className="btn btn-teal" onClick={save} disabled={saving}>
               {saving ? 'Enregistrement…' : `Valider et Enregistrer ${result.assignments_count} affectations`}
