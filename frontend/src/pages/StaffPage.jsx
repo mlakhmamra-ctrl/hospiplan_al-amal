@@ -54,11 +54,12 @@ function StaffModal({ staff, onClose, onSaved }) {
         });
         staffObj = res.data;
         const sid = staffObj.id;
+        const failed = [];
 
         // Créer le rôle
         if (form.role_id) {
           await api.post('/staff-roles/', { staff: sid, role: parseInt(form.role_id) })
-            .catch(() => {});
+            .catch(() => failed.push('le rôle'));
         }
         // Créer le contrat
         if (form.contract_type_id) {
@@ -67,7 +68,7 @@ function StaffModal({ staff, onClose, onSaved }) {
             contract_type: parseInt(form.contract_type_id),
             start_date: form.hire_date,
             workload_percent: parseInt(form.workload_percent) || 100
-          }).catch(() => {});
+          }).catch(() => failed.push('le contrat'));
         }
         // Créer l'affectation au service
         if (form.service_id) {
@@ -75,7 +76,10 @@ function StaffModal({ staff, onClose, onSaved }) {
             staff: sid,
             service: parseInt(form.service_id),
             start_date: form.hire_date
-          }).catch(() => {});
+          }).catch(() => failed.push('le service'));
+        }
+        if (failed.length) {
+          alert(`Soignant créé, mais impossible d'enregistrer : ${failed.join(', ')}.`);
         }
       }
       onSaved();

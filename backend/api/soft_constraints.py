@@ -115,11 +115,15 @@ def evaluate_fitness(assignments_data, start_date, end_date, preloaded_data=None
         for pref in prefs_by_staff.get(sid, []):
             if pref.start_date <= shift_date and (not pref.end_date or pref.end_date >= shift_date):
                 ptype = (pref.type or '').upper()
-                if ptype == 'PREFERE_MATIN' and shift.shift_type.name.upper() != 'MATIN':
+                is_night = shift.shift_type.night_shift
+                is_morning = not is_night and shift.start_datetime.hour < 12
+                if ptype == 'PREFERENCE_MATIN' and not is_morning:
                     penalty += weight_pref * 0.5
-                elif ptype == 'REFUSE_NUIT' and shift.shift_type.night_shift:
+                elif ptype == 'PREFERENCE_NUIT' and not is_night:
+                    penalty += weight_pref * 0.5
+                elif ptype == 'REFUS_NUIT' and is_night:
                     penalty += weight_pref
-                elif ptype == 'REFUSE_WEEKEND' and shift.shift_type.weekend_shift:
+                elif ptype == 'REFUS_WEEKEND' and shift.shift_type.weekend_shift:
                     penalty += weight_pref
 
     return round(penalty, 2)

@@ -231,12 +231,27 @@ def dashboard(request):
 # ═══════════════════════════════════════════════════════════════
 
 from .models import StaffRole, StaffServiceAssignment
-from rest_framework.serializers import ModelSerializer
+from rest_framework.serializers import ModelSerializer, PrimaryKeyRelatedField, Serializer, ValidationError as SerializerError
 
-class StaffRoleWriteSerializer(ModelSerializer):
-    class Meta:
-        model = StaffRole
-        fields = ['staff', 'role']
+class StaffRoleWriteSerializer(Serializer):
+    """
+    Serializer explicite : staff_role a une clé composite (staff, role) que
+    ModelSerializer ne sait pas gérer.
+    """
+    staff = PrimaryKeyRelatedField(queryset=Staff.objects.all())
+    role = PrimaryKeyRelatedField(queryset=Role.objects.all())
+
+    def validate(self, attrs):
+        if StaffRole.objects.filter(**attrs).exists():
+            raise SerializerError({'detail': 'Ce soignant a déjà ce rôle.'})
+        return attrs
+
+    def create(self, validated_data):
+        # bulk_create force un INSERT : save() écraserait un autre rôle du soignant
+        return StaffRole.objects.bulk_create([StaffRole(**validated_data)])[0]
+
+    def to_representation(self, instance):
+        return {'staff': instance.staff_id, 'role': instance.role_id}
 
 class ContractWriteSerializer(ModelSerializer):
     class Meta:

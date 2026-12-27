@@ -2,7 +2,7 @@
 
 ## Prérequis
 - Python 3.11+
-- PostgreSQL 14+ avec la base Phase 1 déjà initialisée
+- PostgreSQL 14+ avec `SQL HOSPIPLAN.sql` (à la racine du dépôt) déjà chargé
 
 ## Installation
 
@@ -51,7 +51,7 @@ python manage.py runserver
 2. **CD-02** Pas d'absence déclarée couvrant ce créneau
 3. **CD-03** Pas de chevauchement horaire avec une autre garde
 4. **CD-04** Toutes les certifications requises (non expirées)
-5. **CD-05** Repos minimum respecté après la garde précédente
+5. **CD-05** Repos minimum respecté avant et après la garde
 6. **CD-06** Quota d'heures hebdomadaires non dépassé
 7. **CD-07** Garde de nuit autorisée par le contrat
 8. **CD-08** Contraintes impératives déclarées (Preference.is_hard_constraint=True)

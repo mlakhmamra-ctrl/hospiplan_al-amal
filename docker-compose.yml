@@ -13,6 +13,17 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      # Exécuté uniquement à la création du volume : crée les tables et les données de démo
+      - type: bind
+        source: ./SQL HOSPIPLAN.sql
+        target: /docker-entrypoint-initdb.d/hospiplan.sql
+        read_only: true
+    healthcheck:
+      # Via TCP : ne répond qu'une fois l'initialisation terminée
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d hospiplan"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   backend:
     build: ./backend
@@ -30,7 +41,8 @@ services:
       - DEBUG=True
       - ALLOWED_HOSTS=localhost,127.0.0.1,backend
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   frontend:
     build:

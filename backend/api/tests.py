@@ -2,20 +2,24 @@
 Tests de l'auto-planning et du repos minimum (PostgreSQL requis).
 
 Les modèles sont en managed=False : la base de test ne contient donc pas leurs
-tables, qui sont créées ici à partir des modèles.
+tables, qui sont créées ici avec le vrai schéma de « SQL HOSPIPLAN.sql ».
 """
 import random
 from datetime import date, datetime, timedelta, timezone
+from io import StringIO
 
-from django.apps import apps
+from django.conf import settings
+from django.core.management import call_command
 from django.db import connection
 from django.test import TestCase
 
 from .constraints import check_all_hard_constraints, check_rest_period
 from .engine_ga import HospiGA, save_planning
 from .models import (
-    CareUnit, Contract, ContractType, Preference, Service, Shift, ShiftAssignment, ShiftType, Staff,
+    CareUnit, Contract, ContractType, Preference, Role, Service, Shift, ShiftAssignment, ShiftType,
+    Staff, StaffRole,
 )
+from .soft_constraints import evaluate_fitness
 
 MONDAY = date(2027, 6, 7)
 
@@ -23,9 +27,10 @@ MONDAY = date(2027, 6, 7)
 class PlanningTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
-        with connection.schema_editor() as editor:
-            for model in apps.get_app_config('api').get_models():
-                editor.create_model(model)
+        sql = (settings.BASE_DIR.parent / 'SQL HOSPIPLAN.sql').read_text(encoding='utf-8')
+        schema = sql[sql.index('CREATE TABLE staff ('):sql.index('-- SECTION 2')]
+        with connection.cursor() as cursor:
+            cursor.execute(schema)
 
         cls.contract_type = ContractType.objects.create(name='CDI', max_hours_per_week=40)
         service = Service.objects.create(name='Urgences', bed_capacity=10)
@@ -137,3 +142,49 @@ class GeneticEngineTests(PlanningTestCase):
 
     def test_valid_assignment_still_passes_all_constraints(self):
         check_all_hard_constraints(self.staff('a'), self.shift(0, 7))
+
+
+class StaffRoleTests(PlanningTestCase):
+    def post(self, staff, role):
+        return self.client.post(
+            '/api/staff-roles/', {'staff': staff.id, 'role': role.id}, content_type='application/json')
+
+    def test_several_roles_can_be_added_but_not_twice(self):
+        a = self.staff('a')
+        ide, cadre = Role.objects.create(name='IDE'), Role.objects.create(name='Cadre')
+        self.assertEqual(self.post(a, ide).status_code, 201)
+        self.assertEqual(self.post(a, cadre).status_code, 201)
+        self.assertEqual(self.post(a, ide).status_code, 400)
+        self.assertEqual(set(StaffRole.objects.values_list('role__name', flat=True)), {'IDE', 'Cadre'})
+
+
+class SoftPreferenceTests(PlanningTestCase):
+    def penalty(self, preference, shift):
+        a = self.staff('a')
+        Preference.objects.create(staff=a, type=preference, start_date=date(2027, 1, 1))
+        return evaluate_fitness([{'staff_id': a.id, 'shift': shift}], MONDAY, MONDAY)
+
+    def test_morning_preference(self):
+        self.assertEqual(self.penalty('PREFERENCE_MATIN', self.shift(0, 7)), 0)
+
+    def test_morning_preference_not_met(self):
+        self.assertGreater(self.penalty('PREFERENCE_MATIN', self.shift(0, 15)), 0)
+
+    def test_night_preference(self):
+        self.assertEqual(self.penalty('PREFERENCE_NUIT', self.shift(0, 22, self.night)), 0)
+
+    def test_night_preference_not_met(self):
+        self.assertGreater(self.penalty('PREFERENCE_NUIT', self.shift(0, 7)), 0)
+
+
+class SeedDataTests(PlanningTestCase):
+    def test_seed_is_repeatable_and_can_be_planned(self):
+        call_command('seed_data', verbosity=0, stdout=StringIO())
+        counts = Staff.objects.count(), Shift.objects.count(), StaffRole.objects.count()
+        call_command('seed_data', verbosity=0, stdout=StringIO())
+        self.assertEqual(counts, (10, 14, 10))
+        self.assertEqual(counts, (Staff.objects.count(), Shift.objects.count(), StaffRole.objects.count()))
+        first = Shift.objects.first().start_datetime.date()
+        results, _ = HospiGA(first, first + timedelta(days=6), 10, 5).run()
+        self.assertEqual(len(results), 28)
+        self.assertEqual(save_planning(results), (28, []))

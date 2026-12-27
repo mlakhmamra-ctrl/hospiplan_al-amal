@@ -89,7 +89,7 @@ export default function PlanningPage() {
               <div style={{fontSize:12,color:'#8a96a8'}}>Fitness Score: <b style={{color:'#2c3e50'}}>{result.score}</b> (plus bas est meilleur)</div>
               {result.unfilled_count > 0 && (
                 <div style={{fontSize:12,color:'#e24b4a',marginTop:4}}>
-                  {result.unfilled_count} poste(s) non pourvu(s) : aucun soignant disponible ne respecte toutes les contraintes.
+                  {result.unfilled_count} poste(s) non pourvu(s) sans enfreindre une contrainte. Relancez la génération ou ajoutez du personnel.
                 </div>
               )}
             </div>

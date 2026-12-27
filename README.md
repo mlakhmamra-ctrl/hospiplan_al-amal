@@ -27,17 +27,18 @@ Le moyen le plus simple de lancer le projet complet est d'utiliser **Docker Comp
     docker-compose up --build
     ```
 
-3.  **Initialisation de la base de données** (à faire une seule fois) :
-    Les migrations s'exécutent automatiquement. Pour peupler la base avec des données de test et créer un administrateur :
+3.  **Données de démonstration** :
+    Au premier lancement, PostgreSQL charge `SQL HOSPIPLAN.sql` (tables et données), puis les migrations Django s'exécutent. Pour ajouter une semaine de gardes à pourvoir par l'auto-planning et créer un administrateur :
     ```bash
     docker exec -it hospiplan_api python manage.py seed_data
     docker exec -it hospiplan_api python manage.py createsuperuser
     ```
+    > Le fichier SQL n'est chargé que si le volume PostgreSQL est neuf. Il **supprime et recrée** toutes les tables métier : ne le rejouez pas sur une base contenant des données à conserver.
 
 4.  **Accès aux services** :
     - **Interface Web (Frontend)** : [http://localhost:5173](http://localhost:5173)
-    - **API (Backend)** : [http://localhost:8000/api/](http://localhost:8000/api/)
-    - **Admin Django** : [http://localhost:8000/admin/](http://localhost:8000/admin/)
+    - **API (Backend)** : [http://localhost:8002/api/](http://localhost:8002/api/)
+    - **Admin Django** : [http://localhost:8002/admin/](http://localhost:8002/admin/)
 
 ---
 
@@ -45,17 +46,26 @@ Le moyen le plus simple de lancer le projet complet est d'utiliser **Docker Comp
 
 Si vous ne souhaitez pas utiliser Docker :
 
-### 1. Configuration du Backend
+### 1. Création de la base (PostgreSQL)
+Sur une base neuve uniquement, car le script supprime les tables métier existantes :
+```bash
+createdb -U postgres hospiplan
+psql -U postgres -d hospiplan -f "SQL HOSPIPLAN.sql"
+```
+
+### 2. Configuration du Backend
 ```bash
 cd backend
+cp .env.example .env   # puis adapter DB_HOST=localhost et DB_PASSWORD
 python -m venv venv
 source venv/bin/activate  # Ou venv\Scripts\activate sur Windows
 pip install -r requirements.txt
 python manage.py migrate
+python manage.py seed_data
 python manage.py runserver
 ```
 
-### 2. Configuration du Frontend
+### 3. Configuration du Frontend
 ```bash
 cd frontend
 npm install
