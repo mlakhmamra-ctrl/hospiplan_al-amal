@@ -18,7 +18,8 @@ from django.test import Client, TestCase
 from .constraints import check_all_hard_constraints, check_rest_period
 from .engine_ga import HospiGA, save_planning
 from .models import (
-    Absence, AbsenceType, Account, CareUnit, Certification, Contract, ContractType, Preference, Role, Service, Shift, ShiftAssignment, ShiftType,
+    Absence, AbsenceType, Account, CareUnit, Certification, Contract, ContractType, Preference, Role, Service, Shift, ShiftAssignment,
+    ShiftRequiredCertification, ShiftType,
     Staff, StaffCertification, StaffRole, Training, TrainingSession,
 )
 from .soft_constraints import evaluate_fitness
@@ -502,3 +503,34 @@ class TrainingTests(PlanningTestCase):
     def test_add_months_handles_short_months(self):
         self.assertEqual(add_months(date(2027, 1, 31), 1), date(2027, 2, 28))
         self.assertEqual(add_months(date(2027, 12, 15), 24), date(2029, 12, 15))
+
+
+class DashboardTests(PlanningTestCase):
+    def test_coverage_hours_and_personal_shifts(self):
+        a = self.staff('a')
+        offset = (date.today() - MONDAY).days
+        self.shift(offset + 1, 22, self.night, min_staff=2)   # créée avant : l'ordre doit venir de la date
+        covered = self.shift(offset, 7, min_staff=1)
+        empty = self.shift(offset, 15)
+        self.shift(offset + 7, 7)   # hors des 7 jours
+        ShiftAssignment.objects.create(staff=a, shift=covered)
+        user = get_user_model().objects.create_user('aya')
+        Account.objects.create(user=user, role='soignant', staff=a)
+        client = Client()
+        client.force_login(user)
+        data = client.get('/api/dashboard/').json()
+        self.assertEqual([d['total'] for d in data['coverage']], [2, 1, 0, 0, 0, 0, 0])
+        self.assertEqual((data['gardes_cette_semaine'], data['gardes_non_couvertes_7j']), (3, 2))
+        self.assertEqual(data['uncovered'][0]['id'], empty.id)
+        self.assertEqual([(u['missing'], u['is_night']) for u in data['uncovered']], [(1, False), (2, True)])
+        self.assertEqual(sum(data['staff_by_hour']), 8)
+        self.assertEqual([s['id'] for s in data['my_shifts']], [covered.id])
+
+    def test_shift_list_does_not_query_per_shift(self):
+        cert = Certification.objects.create(name='RCP')
+        for day in range(6):
+            shift = self.shift(day, 7)
+            ShiftRequiredCertification.objects.create(shift=shift, certification=cert)
+        with self.assertNumQueries(6):   # nombre fixe, quel que soit le nombre de gardes
+            rows = self.client.get('/api/shifts/').json()['results']
+        self.assertEqual({r['required_certifications'][0]['certification_name'] for r in rows}, {'RCP'})

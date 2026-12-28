@@ -51,7 +51,7 @@ export default function PlanningPage() {
 
       <div className="card" style={{marginBottom:24}}>
         <div style={{fontSize:14,fontWeight:600,marginBottom:16}}>Période à planifier</div>
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:16,alignItems:'flex-end'}}>
+        <div className="grid-form" style={{'--cols':'1fr 1fr 1fr'}}>
           <div>
             <label className="form-label">Date de début</label>
             <input type="date" value={dates.start} onChange={e=>setDates({...dates,start:e.target.value})}/>
@@ -83,12 +83,12 @@ export default function PlanningPage() {
 
       {result && (
         <div className="card" style={{padding:0}}>
-          <div style={{padding:'16px 24px',borderBottom:'1px solid #f0f3f7',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+          <div style={{padding:'16px 24px',borderBottom:'1px solid var(--line)',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
             <div>
               <div style={{fontSize:14,fontWeight:600}}>Proposition de planning</div>
-              <div style={{fontSize:12,color:'#8a96a8'}}>Fitness Score: <b style={{color:'#2c3e50'}}>{result.score}</b> (plus bas est meilleur)</div>
+              <div style={{fontSize:12,color:'var(--muted)'}}>Fitness Score: <b style={{color:'var(--ink)'}}>{result.score}</b> (plus bas est meilleur)</div>
               {result.unfilled_count > 0 && (
-                <div style={{fontSize:12,color:'#e24b4a',marginTop:4}}>
+                <div style={{fontSize:12,color:'var(--bad)',marginTop:4}}>
                   {result.unfilled_count} poste(s) non pourvu(s) sans enfreindre une contrainte. Relancez la génération ou ajoutez du personnel.
                 </div>
               )}
@@ -105,12 +105,12 @@ export default function PlanningPage() {
             <tbody>
               {result.preview.map((a,i) => (
                 <tr key={i}>
-                  <td style={{fontWeight:500}}>{a.staff_name}</td>
-                  <td style={{fontSize:13}}>{a.shift_info}</td>
+                  <td data-label="Soignant" style={{fontWeight:500}}>{a.staff_name}</td>
+                  <td data-label="Garde" style={{fontSize:13}}>{a.shift_info}</td>
                 </tr>
               ))}
               {result.preview.length === 0 && (
-                <tr><td colSpan="2" style={{textAlign:'center',padding:32,color:'#8a96a8'}}>Aucune garde à remplir sur cette période</td></tr>
+                <tr><td colSpan="2" style={{textAlign:'center',padding:32,color:'var(--muted)'}}>Aucune garde à remplir sur cette période</td></tr>
               )}
             </tbody>
           </table>

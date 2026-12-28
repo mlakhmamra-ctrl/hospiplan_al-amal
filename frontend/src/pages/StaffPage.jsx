@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/client';
+import MoreRows from '../components/MoreRows';
 import { useAuth } from '../hooks/useAuth';
 
 const ROLE_COLOR = {
@@ -98,7 +99,7 @@ function StaffModal({ staff, onClose, onSaved }) {
         <div className="modal-title">{isNew ? 'Nouveau soignant' : 'Modifier le soignant'}</div>
         {err && <div className="alert alert-error">{err}</div>}
 
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
+        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
           <div className="form-row">
             <label className="form-label">Prénom *</label>
             <input value={form.first_name} onChange={e=>set('first_name',e.target.value)} placeholder="Prénom"/>
@@ -114,7 +115,7 @@ function StaffModal({ staff, onClose, onSaved }) {
           <input type="email" value={form.email} onChange={e=>set('email',e.target.value)} placeholder="email@hospi.ma"/>
         </div>
 
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
+        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
           <div className="form-row">
             <label className="form-label">Téléphone</label>
             <input value={form.phone||''} onChange={e=>set('phone',e.target.value)} placeholder="0661000000"/>
@@ -127,11 +128,11 @@ function StaffModal({ staff, onClose, onSaved }) {
 
         {isNew && (
           <>
-            <div style={{margin:'14px 0 8px',borderTop:'1px solid #f0f3f7',paddingTop:14,
-              fontSize:12,fontWeight:700,color:'#8a96a8',textTransform:'uppercase',letterSpacing:'.5px'}}>
+            <div style={{margin:'14px 0 8px',borderTop:'1px solid var(--line)',paddingTop:14,
+              fontSize:12,fontWeight:700,color:'var(--muted)',textTransform:'uppercase',letterSpacing:'.5px'}}>
               Affectation initiale
             </div>
-            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
+            <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
               <div className="form-row">
                 <label className="form-label">Rôle</label>
                 <select value={form.role_id} onChange={e=>set('role_id',e.target.value)}>
@@ -180,6 +181,7 @@ function StaffModal({ staff, onClose, onSaved }) {
 }
 
 export default function StaffPage() {
+  const [limit, setLimit] = useState(50);
   const { isAdmin } = useAuth();
   const [filter, setFilter]   = useState('');
   const [modal, setModal]     = useState(null);
@@ -220,7 +222,7 @@ export default function StaffPage() {
           onSaved={() => { setModal(null); load(); }}
         />
       )}
-      <div className="page-header" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between'}}>
+      <div className="page-header">
         <div>
           <div className="page-title">Soignants</div>
           <div className="page-sub">{filtered.length} soignants trouvés</div>
@@ -243,36 +245,36 @@ export default function StaffPage() {
         ) : error ? (
           <div style={{padding:24}} className="alert alert-error">{error}</div>
         ) : filtered.length === 0 ? (
-          <div style={{padding:32,textAlign:'center',color:'#8a96a8'}}>Aucun soignant trouvé</div>
+          <div style={{padding:32,textAlign:'center',color:'var(--muted)'}}>Aucun soignant trouvé</div>
         ) : (
-          <table className="hp-table">
+          <><table className="hp-table">
             <thead>
               <tr><th>Soignant</th><th>Rôles</th><th>Service</th><th>Contrat</th><th>Statut</th><th></th></tr>
             </thead>
             <tbody>
-              {filtered.map(s => (
+              {filtered.slice(0, limit).map(s => (
                 <tr key={s.id}>
-                  <td>
-                    <div style={{fontWeight:500,color:'#1a2535'}}>{s.first_name} {s.last_name}</div>
-                    <div style={{fontSize:12,color:'#8a96a8'}}>{s.email}</div>
+                  <td data-label="Soignant">
+                    <div style={{fontWeight:500,color:'var(--ink)'}}>{s.first_name} {s.last_name}</div>
+                    <div style={{fontSize:12,color:'var(--muted)'}}>{s.email}</div>
                   </td>
-                  <td>
+                  <td data-label="Rôles">
                     <div className="tag-row">
                       {(s.roles||[]).length > 0
                         ? (s.roles||[]).map(r => (
                             <span key={r} className={`badge ${ROLE_COLOR[r]||'badge-gray'}`}>{r}</span>
                           ))
-                        : <span style={{color:'#ccc',fontSize:12}}>—</span>
+                        : <span style={{color:'var(--muted)',fontSize:12}}>—</span>
                       }
                     </div>
                   </td>
-                  <td style={{color:'#4a5568',fontSize:13}}>{s.service || '—'}</td>
-                  <td>
+                  <td data-label="Service" style={{color:'var(--muted)',fontSize:13}}>{s.service || '—'}</td>
+                  <td data-label="Contrat">
                     {s.active_contract
-                      ? <span>{s.active_contract.type} <span style={{color:'#8a96a8',fontSize:12}}>({s.active_contract.workload_percent}%)</span></span>
-                      : <span style={{color:'#ccc',fontSize:12}}>—</span>}
+                      ? <span>{s.active_contract.type} <span style={{color:'var(--muted)',fontSize:12}}>({s.active_contract.workload_percent}%)</span></span>
+                      : <span style={{color:'var(--muted)',fontSize:12}}>—</span>}
                   </td>
-                  <td>
+                  <td data-label="Statut">
                     <span className={`badge ${s.is_active ? 'badge-teal' : 'badge-red'}`}>
                       {s.is_active ? 'Actif' : 'Inactif'}
                     </span>
@@ -290,6 +292,7 @@ export default function StaffPage() {
               ))}
             </tbody>
           </table>
+<MoreRows total={filtered.length} shown={limit} onMore={() => setLimit(l => l + 100)}/></>
         )}
       </div>
     </div>

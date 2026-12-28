@@ -1,15 +1,11 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
+import { assignmentsApi, refApi } from '../api/endpoints';
+import Icon from '../components/Icon';
+import ShiftCalendar from '../components/ShiftCalendar';
 import { useAuth } from '../hooks/useAuth';
-
-const fmtDt = (dt) => {
-  if (!dt) return '';
-  try {
-    const d = new Date(dt);
-    return d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'}) + ' ' +
-           d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-  } catch { return dt; }
-};
+import { addDays, dateTime, dayLabel, isoDay, mondayOf, parseDay, PERIODS } from '../lib/dates';
 
 function ShiftModal({ onClose, onSaved }) {
   const [units, setUnits]   = useState([]);
@@ -66,7 +62,7 @@ function ShiftModal({ onClose, onSaved }) {
             ))}
           </select>
         </div>
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
+        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
           <div className="form-row">
             <label className="form-label">Début</label>
             <input type="datetime-local" value={form.start_datetime} onChange={e=>set('start_datetime',e.target.value)}/>
@@ -106,75 +102,103 @@ function ShiftModal({ onClose, onSaved }) {
 }
 
 export default function ShiftsPage() {
-  const { isManager } = useAuth();
-  const [modal, setModal]       = useState(false);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate]     = useState('');
-  const [service, setService]   = useState('');
-  const [items, setItems]       = useState([]);
-  const [loading, setLoading]   = useState(true);
-  const [error, setError]       = useState(null);
+  const { user, isManager } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [modal, setModal]     = useState(false);
+  const [units, setUnits]     = useState([]);
+  const [items, setItems]     = useState(null);
+  const [mine, setMine]       = useState(new Set());
+  const [error, setError]     = useState(null);
+  const [version, setVersion] = useState(0);
 
-  const load = () => {
-    setLoading(true); setError(null);
-    const params = new URLSearchParams({ page_size: 500 });
-    if (fromDate) params.append('from_date', fromDate);
-    if (toDate)   params.append('to_date', toDate);
-    if (service)  params.append('service', service);
-    api.get(`/shifts/?${params}`)
-      .then(r => { setItems(r.data.results || r.data || []); setLoading(false); })
-      .catch(e => { setError(e.message); setLoading(false); });
-  };
+  // La semaine, le service et la vue sont dans l'adresse : on peut les partager
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date')) ? params.get('date') : isoDay(new Date());
+  const service = params.get('service') || '';
+  const list = params.get('vue') === 'liste';
+  const from = isoDay(mondayOf(parseDay(day)));
+  const to = isoDay(addDays(parseDay(from), 6));
+  const update = (changes) => setParams(p => {
+    for (const [k, v] of Object.entries(changes)) { if (v) p.set(k, v); else p.delete(k); }
+    return p;
+  }, { replace: true });
+  const move = (n) => update({ date: isoDay(addDays(parseDay(day), n)) });
 
-  useEffect(() => { load(); }, [fromDate, toDate, service]);
+  useEffect(() => {
+    let ignore = false;
+    api.get('/shifts/', { params: { from_date: from, to_date: to, service: service || undefined } })
+      .then(r => {
+        if (ignore) return;
+        setItems((r.data.results || r.data).filter(s =>
+          s.start_datetime.slice(0, 10) >= from && s.start_datetime.slice(0, 10) <= to && (!service || s.service_name === service)));
+        setError(null);
+      })
+      .catch(e => { if (!ignore) setError(e.message); });
+    return () => { ignore = true; };
+  }, [from, to, service, version]);
+
+  useEffect(() => {
+    refApi.services().then(r => setUnits(r.data.results || r.data)).catch(() => {});
+    if (user.staff) {
+      assignmentsApi.list({ staff: user.staff })
+        .then(r => setMine(new Set((r.data.results || r.data).map(a => a.shift)))).catch(() => {});
+    }
+  }, [user.staff]);
 
   const remove = async (id) => {
     if (!confirm('Supprimer ce poste de garde ?')) return;
-    try { await api.delete(`/shifts/${id}/`); load(); }
-    catch(e) { alert(e.message); }
+    try { await api.delete(`/shifts/${id}/`); setVersion(v => v + 1); }
+    catch (e) { setError(e.message); }
   };
+
+  const monday = parseDay(from);
+  const missing = (items || []).filter(s => s.assigned_count < s.min_staff).length;
 
   return (
     <div>
-      {modal && <ShiftModal onClose={()=>setModal(false)} onSaved={()=>{setModal(false);load();}}/>}
+      {modal && <ShiftModal onClose={() => setModal(false)} onSaved={() => { setModal(false); setVersion(v => v + 1); }}/>}
 
-      <div className="page-header" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between'}}>
+      <div className="page-header">
         <div>
-          <div className="page-title">Postes de garde</div>
-          <div className="page-sub">{items.length} gardes</div>
-        </div>
-        {isManager && <button className="btn btn-primary" onClick={()=>setModal(true)}>+ Nouvelle garde</button>}
-      </div>
-
-      <div className="card" style={{marginBottom:16}}>
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 2fr',gap:12}}>
-          <div>
-            <label className="form-label">Du</label>
-            <input type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)}/>
-          </div>
-          <div>
-            <label className="form-label">Au</label>
-            <input type="date" value={toDate} onChange={e=>setToDate(e.target.value)}/>
-          </div>
-          <div>
-            <label className="form-label">Service</label>
-            <input value={service} onChange={e=>setService(e.target.value)} placeholder="Filtrer par service…"/>
+          <div className="page-title">Gardes</div>
+          <div className="page-sub">
+            Du {dayLabel(monday, { day: 'numeric', month: 'long' })} au {dayLabel(parseDay(to), { day: 'numeric', month: 'long', year: 'numeric' })}
+            {items && ` · ${items.length} gardes, ${missing} à couvrir`}
           </div>
         </div>
+        {isManager && <button className="btn btn-primary" onClick={() => setModal(true)}>+ Nouvelle garde</button>}
       </div>
 
-      <div className="card" style={{padding:0}}>
-        {loading ? (
-          <div style={{padding:24}}>
-            {[...Array(6)].map((_,i)=>(
-              <div key={i} className="skeleton" style={{height:48,marginBottom:8,borderRadius:6}}/>
-            ))}
-          </div>
-        ) : error ? (
-          <div style={{padding:24}} className="alert alert-error">{error}</div>
-        ) : items.length === 0 ? (
-          <div style={{padding:32,textAlign:'center',color:'#8a96a8'}}>Aucune garde trouvée</div>
-        ) : (
+      <div className="toolbar">
+        <div className="week-nav">
+          <button className="icon-btn" onClick={() => move(-7)} aria-label="Semaine précédente"><Icon name="left"/></button>
+          <button className="btn btn-ghost" onClick={() => update({ date: null })}>Aujourd'hui</button>
+          <button className="icon-btn" onClick={() => move(7)} aria-label="Semaine suivante"><Icon name="right"/></button>
+        </div>
+        <input type="date" aria-label="Aller à une date" value={day} onChange={e => e.target.value && update({ date: e.target.value })}/>
+        <select aria-label="Service" value={service} onChange={e => update({ service: e.target.value })}>
+          <option value="">Tous les services</option>
+          {units.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+        </select>
+        <div className="segmented" role="group" aria-label="Affichage">
+          <button aria-pressed={!list} onClick={() => update({ vue: null })}>Calendrier</button>
+          <button aria-pressed={list} onClick={() => update({ vue: 'liste' })}>Liste</button>
+        </div>
+      </div>
+
+      <ul className="legend">
+        {Object.entries(PERIODS).map(([k, p]) => <li key={k}><i className={`swatch p-${k}`}/>{p.label}</li>)}
+        <li><i className="swatch s-missing"/>Effectif insuffisant</li>
+        {user.staff && <li><i className="swatch s-mine"/>Mes gardes</li>}
+      </ul>
+
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {!items && !error && <div className="skeleton" style={{height:360}}/>}
+      {items && !list && (
+        <ShiftCalendar monday={monday} day={day} onDay={(d) => update({ date: d })} shifts={items} mine={mine}
+          onRemove={isManager ? remove : null}/>
+      )}
+      {items && list && (
+        <div className="card" style={{padding:0}}>
           <table className="hp-table">
             <thead>
               <tr><th>Service › Unité</th><th>Type</th><th>Début</th><th>Fin</th><th>Effectif</th><th></th></tr>
@@ -184,23 +208,23 @@ export default function ShiftsPage() {
                 const covered = s.assigned_count >= s.min_staff;
                 return (
                   <tr key={s.id}>
-                    <td>
+                    <td data-label="Unité">
                       <div style={{fontWeight:500}}>{s.service_name}</div>
-                      <div style={{fontSize:12,color:'#8a96a8'}}>{s.care_unit_name}</div>
+                      <div style={{fontSize:12,color:'var(--muted)'}}>{s.care_unit_name}</div>
                     </td>
-                    <td>
+                    <td data-label="Type">
                       <span className={`badge ${s.is_night?'badge-night':s.is_weekend?'badge-amber':'badge-gray'}`}>
                         {s.shift_type_name}
                       </span>
                       {s.required_certifications?.length > 0 && (
-                        <div style={{fontSize:12,color:'#8a96a8',marginTop:4}}>
+                        <div style={{fontSize:12,color:'var(--muted)',marginTop:4}}>
                           ★ {s.required_certifications.map(c => c.certification_name).join(', ')}
                         </div>
                       )}
                     </td>
-                    <td style={{fontSize:13}}>{fmtDt(s.start_datetime)}</td>
-                    <td style={{fontSize:13}}>{fmtDt(s.end_datetime)}</td>
-                    <td>
+                    <td data-label="Début" style={{fontSize:13}}>{dateTime(s.start_datetime)}</td>
+                    <td data-label="Fin" style={{fontSize:13}}>{dateTime(s.end_datetime)}</td>
+                    <td data-label="Effectif">
                       <span className={`badge ${covered?'badge-teal':'badge-red'}`}>
                         {s.assigned_count}/{s.min_staff}
                       </span>
@@ -211,10 +235,11 @@ export default function ShiftsPage() {
                   </tr>
                 );
               })}
+              {items.length === 0 && <tr><td colSpan={6} className="empty">Aucune garde cette semaine.</td></tr>}
             </tbody>
           </table>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

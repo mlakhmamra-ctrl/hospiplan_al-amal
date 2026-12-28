@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { authApi } from '../api/endpoints';
+import { Star } from '../components/Icon';
 import { useAuth } from '../hooks/useAuth';
 
 export default function LoginPage() {
@@ -22,10 +23,15 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="login-shell">
+    <div className="login-shell login-brand">
+      <div className="login-intro">
+        <Star size={72}/>
+        <h1>Chaque garde a son soignant.</h1>
+        <p>Plannings, absences et formations de l'Hôpital Al Amal.</p>
+      </div>
       <form className="card login-card" onSubmit={submit}>
-        <div className="page-title">HospiPlan</div>
-        <div className="page-sub" style={{marginBottom:20}}>Hôpital Al Amal — connexion</div>
+        <div className="page-title">Connexion</div>
+        <div className="page-sub" style={{marginBottom:20}}>Utilisez votre compte HospiPlan.</div>
         {err && <div className="alert alert-error" role="alert">{err}</div>}
         <div className="form-row">
           <label className="form-label" htmlFor="username">Identifiant</label>

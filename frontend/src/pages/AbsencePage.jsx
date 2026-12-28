@@ -67,7 +67,7 @@ function AbsenceModal({ onClose, onSaved }) {
             ))}
           </select>
         </div>
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
+        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
           <div className="form-row">
             <label className="form-label">Date de début</label>
             <input type="date" value={form.start_date} onChange={e=>set('start_date',e.target.value)}/>
@@ -142,16 +142,16 @@ export default function AbsencePage() {
 
   const Row = ({ a }) => (
     <tr>
-      <td style={{fontWeight:500}}>{a.staff_name}</td>
-      <td>
+      <td data-label="Soignant" style={{fontWeight:500}}>{a.staff_name}</td>
+      <td data-label="Type">
         <span className={`badge ${TYPE_COLOR[a.absence_type_name]||'badge-gray'}`}>
           {a.absence_type_name}
         </span>
       </td>
-      <td style={{fontSize:13}}>{fmtDate(a.start_date)}</td>
-      <td style={{fontSize:13}}>{fmtDate(a.actual_end_date||a.expected_end_date)}</td>
-      <td style={{fontSize:13,color:'#8a96a8'}}>{daysBetween(a.start_date, a.actual_end_date||a.expected_end_date)}j</td>
-      <td>
+      <td data-label="Début" style={{fontSize:13}}>{fmtDate(a.start_date)}</td>
+      <td data-label="Fin" style={{fontSize:13}}>{fmtDate(a.actual_end_date||a.expected_end_date)}</td>
+      <td data-label="Durée" style={{fontSize:13,color:'var(--muted)'}}>{daysBetween(a.start_date, a.actual_end_date||a.expected_end_date)}j</td>
+      <td data-label="Nature">
         <span className={`badge ${a.is_planned?'badge-navy':'badge-amber'}`}>
           {a.is_planned?'Planifiée':'Imprévue'}
         </span>
@@ -168,7 +168,7 @@ export default function AbsencePage() {
 
       {conflicts && <ConflictAlert key={conflicts.key} title={conflicts.staff_name} conflicts={conflicts.list} onClose={() => setConflicts(null)}/>}
 
-      <div className="page-header" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between'}}>
+      <div className="page-header">
         <div>
           <div className="page-title">Absences</div>
           <div className="page-sub">
@@ -200,18 +200,18 @@ export default function AbsencePage() {
             <tbody>
               {active.length > 0 && (
                 <>
-                  <tr><td colSpan={7} style={{padding:'10px 14px 4px',fontSize:11,fontWeight:700,color:'#8a96a8',textTransform:'uppercase',letterSpacing:'.6px',borderTop:'1px solid #f0f3f7'}}>En cours ({active.length})</td></tr>
+                  <tr><td colSpan={7} className="group-row">En cours ({active.length})</td></tr>
                   {active.map(a => <Row key={a.id} a={a}/>)}
                 </>
               )}
               {others.length > 0 && (
                 <>
-                  <tr><td colSpan={7} style={{padding:'10px 14px 4px',fontSize:11,fontWeight:700,color:'#8a96a8',textTransform:'uppercase',letterSpacing:'.6px',borderTop:'1px solid #f0f3f7'}}>Historique ({others.length})</td></tr>
+                  <tr><td colSpan={7} className="group-row">Historique ({others.length})</td></tr>
                   {others.map(a => <Row key={a.id} a={a}/>)}
                 </>
               )}
               {filtered.length === 0 && (
-                <tr><td colSpan={7} style={{padding:32,textAlign:'center',color:'#8a96a8'}}>Aucune absence trouvée</td></tr>
+                <tr><td colSpan={7} style={{padding:32,textAlign:'center',color:'var(--muted)'}}>Aucune absence trouvée</td></tr>
               )}
             </tbody>
           </table>

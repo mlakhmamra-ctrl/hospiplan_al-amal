@@ -98,7 +98,7 @@ export default function AccountsPage() {
     <div>
       {modal && <AccountModal account={modal === 'new' ? null : modal} onClose={() => setModal(null)}
         onSaved={() => { setModal(null); load(); }}/>}
-      <div className="page-header" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between'}}>
+      <div className="page-header">
         <div>
           <div className="page-title">Comptes</div>
           <div className="page-sub">Accès à l'application</div>
@@ -112,10 +112,10 @@ export default function AccountsPage() {
           <tbody>
             {items.map(a => (
               <tr key={a.id}>
-                <td style={{fontWeight:500}}>{a.username}</td>
-                <td>{ROLE_LABEL[a.role] || 'Aucun accès'}</td>
-                <td>{a.staff_name || '—'}</td>
-                <td><span className={`badge ${a.is_active ? 'badge-teal' : 'badge-red'}`}>{a.is_active ? 'Actif' : 'Désactivé'}</span></td>
+                <td data-label="Identifiant" style={{fontWeight:500}}>{a.username}</td>
+                <td data-label="Profil">{ROLE_LABEL[a.role] || 'Aucun accès'}</td>
+                <td data-label="Fiche">{a.staff_name || '—'}</td>
+                <td data-label="Statut"><span className={`badge ${a.is_active ? 'badge-teal' : 'badge-red'}`}>{a.is_active ? 'Actif' : 'Désactivé'}</span></td>
                 <td style={{textAlign:'right'}}>
                   <button className="btn btn-ghost btn-sm" onClick={() => setModal(a)}>Modifier</button>{' '}
                   {a.username !== user.username && (

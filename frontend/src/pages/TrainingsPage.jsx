@@ -103,7 +103,7 @@ function SessionModal({ session, trainings, onClose, onSaved }) {
           {trainings.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
         </select>
       </Field>
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
+      <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
         <Field id="se-start" label="Début"><input id="se-start" type="date" required value={form.start_date} onChange={set('start_date')}/></Field>
         <Field id="se-end" label="Fin"><input id="se-end" type="date" required min={form.start_date} value={form.end_date} onChange={set('end_date')}/></Field>
         <Field id="se-place" label="Lieu"><input id="se-place" maxLength={150} value={form.location} onChange={set('location')}/></Field>
@@ -177,14 +177,14 @@ function SessionPanel({ session, onChanged, onClose }) {
           {rows.map(r => (
             <tr key={r.id}>
               {finished && (
-                <td>{r.status === 'confirmed' && (
+                <td data-label="Présent">{r.status === 'confirmed' && (
                   <input type="checkbox" style={{width:'auto'}} aria-label={`${r.staff_name} présent(e)`}
                     checked={!absent.includes(r.id)}
                     onChange={() => setAbsent(a => a.includes(r.id) ? a.filter(x => x !== r.id) : [...a, r.id])}/>
                 )}</td>
               )}
-              <td style={{fontWeight:500}}>{r.staff_name}</td>
-              <td><Badge of={ENROLLMENT_STATUS} value={r.status}/></td>
+              <td data-label="Soignant" style={{fontWeight:500}}>{r.staff_name}</td>
+              <td data-label="Statut"><Badge of={ENROLLMENT_STATUS} value={r.status}/></td>
               <td style={{textAlign:'right'}}>
                 {planned && ['requested', 'refused'].includes(r.status) && (
                   <button className="btn btn-primary btn-sm" disabled={busy}
@@ -200,7 +200,7 @@ function SessionPanel({ session, onChanged, onClose }) {
               </td>
             </tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan={4} style={{textAlign:'center',padding:24,color:'#8a96a8'}}>Aucune inscription</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={4} style={{textAlign:'center',padding:24,color:'var(--muted)'}}>Aucune inscription</td></tr>}
         </tbody>
       </table>
       {planned && (
@@ -253,7 +253,7 @@ export default function TrainingsPage() {
           onSaved={(s) => { setModal(null); changed(s.conflicts); }}/>
       )}
 
-      <div className="page-header" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between'}}>
+      <div className="page-header">
         <div>
           <div className="page-title">Formations</div>
           <div className="page-sub">Sessions, inscriptions et attestations</div>
@@ -278,19 +278,19 @@ export default function TrainingsPage() {
               const enrollment = mine.find(e => e.session === s.id);
               return (
                 <tr key={s.id}>
-                  <td>
+                  <td data-label="Session">
                     <div style={{fontWeight:500}}>{s.training_title}</div>
-                    <div style={{fontSize:12,color:'#8a96a8'}}>
+                    <div style={{fontSize:12,color:'var(--muted)'}}>
                       {[s.certification_name && `★ ${s.certification_name}`, s.trainer].filter(Boolean).join(' · ')}
                     </div>
                   </td>
-                  <td style={{fontSize:13}}>{fmt(s.start_date)} → {fmt(s.end_date)}</td>
-                  <td>{s.location || '—'}</td>
-                  <td>
+                  <td data-label="Dates" style={{fontSize:13}}>{fmt(s.start_date)} → {fmt(s.end_date)}</td>
+                  <td data-label="Lieu">{s.location || '—'}</td>
+                  <td data-label="Places">
                     {s.confirmed_count}/{s.capacity}
                     {isManager && s.requested_count > 0 && <div><span className="badge badge-amber">{s.requested_count} demande(s)</span></div>}
                   </td>
-                  <td><Badge of={SESSION_STATUS} value={s.status}/></td>
+                  <td data-label="Statut"><Badge of={SESSION_STATUS} value={s.status}/></td>
                   <td style={{textAlign:'right',whiteSpace:'nowrap'}}>
                     {isManager ? (
                       <>
@@ -312,7 +312,7 @@ export default function TrainingsPage() {
                 </tr>
               );
             })}
-            {sessions.length === 0 && <tr><td colSpan={6} style={{textAlign:'center',padding:32,color:'#8a96a8'}}>Aucune session</td></tr>}
+            {sessions.length === 0 && <tr><td colSpan={6} style={{textAlign:'center',padding:32,color:'var(--muted)'}}>Aucune session</td></tr>}
           </tbody>
         </table>
       </div>
@@ -320,12 +320,12 @@ export default function TrainingsPage() {
       <div className="card" style={{marginTop:24}}>
         <div style={{fontWeight:600,marginBottom:12}}>Catalogue</div>
         {trainings.map(t => (
-          <div key={t.id} style={{display:'flex',justifyContent:'space-between',gap:16,padding:'10px 0',borderTop:'1px solid #f0f3f7'}}>
+          <div key={t.id} style={{display:'flex',justifyContent:'space-between',gap:16,padding:'10px 0',borderTop:'1px solid var(--line)'}}>
             <div>
               <div style={{fontWeight:500}}>{t.title}</div>
-              <div style={{fontSize:13,color:'#6b7a8d'}}>{t.description}</div>
+              <div style={{fontSize:13,color:'var(--muted)'}}>{t.description}</div>
               {t.certification_name && (
-                <div style={{fontSize:12,color:'#8a96a8'}}>★ {t.certification_name} — {t.validity_months ? `valable ${t.validity_months} mois` : 'permanente'}</div>
+                <div style={{fontSize:12,color:'var(--muted)'}}>★ {t.certification_name} — {t.validity_months ? `valable ${t.validity_months} mois` : 'permanente'}</div>
               )}
             </div>
             {isManager && (
@@ -336,7 +336,7 @@ export default function TrainingsPage() {
             )}
           </div>
         ))}
-        {trainings.length === 0 && <div style={{color:'#8a96a8'}}>Aucune formation</div>}
+        {trainings.length === 0 && <div style={{color:'var(--muted)'}}>Aucune formation</div>}
       </div>
     </div>
   );

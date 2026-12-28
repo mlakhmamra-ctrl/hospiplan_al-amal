@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { refApi, staffCertsApi } from '../api/endpoints';
+import MoreRows from '../components/MoreRows';
 import { useAuth } from '../hooks/useAuth';
 
 const fmtDate = (d) => {
@@ -85,7 +87,7 @@ function CertModal({ renew, onClose, onSaved }) {
           </>
         )}
 
-        <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:14}}>
+        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
           <div className="form-row">
             <label className="form-label">Date d'obtention</label>
             <input type="date" value={form.obtained_date} onChange={e => setForm({...form, obtained_date: e.target.value})}/>
@@ -108,12 +110,14 @@ function CertModal({ renew, onClose, onSaved }) {
 }
 
 export default function CertificationsPage() {
+  const [limit, setLimit] = useState(50);
   const { isManager } = useAuth();
   const [modal, setModal] = useState(null);   // 'new' ou la certification à renouveler
   const [certs, setCerts] = useState([]);
   const [staffCerts, setStaffCerts] = useState([]);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
+  const [params] = useSearchParams();
+  const [status, setStatus] = useState(() => params.get('statut') in STATUS ? params.get('statut') : '');
   const [newCert, setNewCert] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -154,7 +158,7 @@ export default function CertificationsPage() {
           onSaved={() => { setModal(null); load(); }}/>
       )}
 
-      <div className="page-header" style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+      <div className="page-header">
         <div>
           <div className="page-title">{isManager ? 'Certifications' : 'Mes certifications'}</div>
           <div className="page-sub">{count('expired')} expirée(s), {count('soon')} à renouveler sous {SOON_DAYS} jours</div>
@@ -177,18 +181,18 @@ export default function CertificationsPage() {
         {loading ? (
           <div className="skeleton" style={{height:100}} />
         ) : (
-          <table className="hp-table">
+          <><table className="hp-table">
             <thead>
               <tr><th>Soignant</th><th>Certification</th><th>Obtenue le</th><th>Expire le</th><th>Statut</th><th></th></tr>
             </thead>
             <tbody>
-              {shown.map(sc => (
+              {shown.slice(0, limit).map(sc => (
                 <tr key={sc.id}>
-                  <td style={{fontWeight:500}}>{sc.staff_name}</td>
-                  <td>{sc.certification_name}</td>
-                  <td>{fmtDate(sc.obtained_date)}</td>
-                  <td>{fmtDate(sc.expiration_date)}</td>
-                  <td><span className={`badge ${STATUS[sc.status][0]}`}>{STATUS[sc.status][1]}</span></td>
+                  <td data-label="Soignant" style={{fontWeight:500}}>{sc.staff_name}</td>
+                  <td data-label="Certification">{sc.certification_name}</td>
+                  <td data-label="Obtenue le">{fmtDate(sc.obtained_date)}</td>
+                  <td data-label="Expire le">{fmtDate(sc.expiration_date)}</td>
+                  <td data-label="Statut"><span className={`badge ${STATUS[sc.status][0]}`}>{STATUS[sc.status][1]}</span></td>
                   <td style={{textAlign:'right', whiteSpace:'nowrap'}}>
                     {isManager && (
                       <>
@@ -199,9 +203,10 @@ export default function CertificationsPage() {
                   </td>
                 </tr>
               ))}
-              {shown.length === 0 && <tr><td colSpan="6" style={{textAlign:'center', padding:32, color:'#8a96a8'}}>Aucune certification trouvée</td></tr>}
+              {shown.length === 0 && <tr><td colSpan="6" style={{textAlign:'center', padding:32, color:'var(--muted)'}}>Aucune certification trouvée</td></tr>}
             </tbody>
           </table>
+<MoreRows total={shown.length} shown={limit} onMore={() => setLimit(l => l + 100)}/></>
         )}
       </div>
 

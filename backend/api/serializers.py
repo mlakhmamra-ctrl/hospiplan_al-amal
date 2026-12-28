@@ -37,19 +37,6 @@ def get_service_for_staff(staff_id):
         return row[0] if row else None
 
 
-def get_required_certs_for_shift(shift_id):
-    """Certifications requises pour une garde."""
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT c.id, c.name FROM certification c "
-            "JOIN shift_required_certification src ON c.id = src.certification_id "
-            "WHERE src.shift_id = %s",
-            [shift_id]
-        )
-        return [{'certification': row[0], 'certification_name': row[1]}
-                for row in cursor.fetchall()]
-
-
 # ─── Serializers simples ───────────────────────────────────────
 
 class RoleSerializer(serializers.ModelSerializer):
@@ -195,10 +182,15 @@ class ShiftListSerializer(serializers.ModelSerializer):
                   'assigned_count', 'required_certifications']
 
     def get_assigned_count(self, obj):
-        return obj.assignments.count()
+        # Annoté dans les listes, pour éviter une requête par garde
+        total = getattr(obj, 'assigned_total', None)
+        return obj.assignments.count() if total is None else total
 
     def get_required_certifications(self, obj):
-        return get_required_certs_for_shift(obj.id)
+        return [
+            {'certification': r.certification_id, 'certification_name': r.certification.name}
+            for r in obj.required_certifications.all()
+        ]
 
 
 class ShiftWriteSerializer(serializers.ModelSerializer):

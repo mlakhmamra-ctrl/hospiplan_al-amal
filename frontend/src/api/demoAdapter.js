@@ -38,7 +38,14 @@ let staff = [
     return { id, first_name: bulkFirstNames[group], last_name: `Bulk_${id}`, email: `bulk${id}@hospiplan.ma`, phone: `066${String(id).padStart(7, '0')}`, is_active: id % 20 !== 0, hire_date: `${2016 + (id % 10)}-${String((id % 12) + 1).padStart(2, '0')}-15`, roles: [bulkRoles[group]], service: services[id % services.length].name, active_contract: { type: 'CDI', workload_percent: 100 } };
   }),
 ];
-let shifts = [[1, 1, '2026-09-21T07:00:00', '2026-09-21T19:00:00', 4, 4], [1, 2, '2026-09-21T19:00:00', '2026-09-22T07:00:00', 3, 2], [2, 1, '2026-09-22T07:00:00', '2026-09-22T19:00:00', 3, 3], [5, 2, '2026-09-22T19:00:00', '2026-09-23T07:00:00', 4, 3]].map(([care_unit, shift_type, start_datetime, end_datetime, min_staff, assigned_count], index) => ({ id: index + 1, care_unit, care_unit_name: careUnits[care_unit - 1].name, service_name: careUnits[care_unit - 1].service_name, shift_type, shift_type_name: shiftTypes[shift_type - 1].name, is_night: shiftTypes[shift_type - 1].night_shift, is_weekend: false, start_datetime, end_datetime, min_staff, max_staff: null, assigned_count, required_certifications: [] }));
+// Gardes de la semaine en cours et de la suivante, pour que la démo soit toujours à jour
+const day = (n) => { const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7 + n); return d.toLocaleDateString('sv-SE'); };
+let shifts = Array.from({ length: 14 }).flatMap((_, n) => careUnits.flatMap((unit, u) => shiftTypes.map((type, t) => ({
+  id: n * 12 + u * 2 + t + 1, care_unit: unit.id, care_unit_name: unit.name, service_name: unit.service_name,
+  shift_type: type.id, shift_type_name: type.name, is_night: type.night_shift, is_weekend: false,
+  start_datetime: `${day(n)}T${t ? '19' : '07'}:00:00`, end_datetime: `${day(n + t)}T${t ? '07' : '19'}:00:00`,
+  min_staff: 3 - t, max_staff: null, assigned_count: (n + u + t) % 5 === 0 ? 1 : 3 - t, required_certifications: [],
+}))));
 let assignments = [[1, 1], [1, 4], [2, 2], [3, 3]].map(([shift, person], index) => ({ id: index + 1, shift, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, shift_info: { care_unit: shifts[shift - 1].care_unit_name, service: shifts[shift - 1].service_name, start: shifts[shift - 1].start_datetime, end: shifts[shift - 1].end_datetime, type: shifts[shift - 1].shift_type_name }, assigned_at: '2026-09-18T10:00:00Z' }));
 let absences = [[3, 2, '2026-09-16', '2026-09-22', false], [7, 1, '2026-09-21', '2026-09-28', true], [5, 4, '2026-10-02', '2026-10-16', true]].map(([person, absence_type, start_date, expected_end_date, is_planned], index) => ({ id: index + 1, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, absence_type, absence_type_name: absenceTypes[absence_type - 1].name, start_date, expected_end_date, actual_end_date: null, is_planned }));
 let staffCertifications = [[1, 1, '2025-04-15', '2028-04-15'], [2, 2, '2025-06-20', '2028-06-20'], [5, 4, '2025-01-10', '2027-01-10']].map(([person, certification, obtained_date, expiration_date], index) => ({ id: index + 1, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, certification, certification_name: certifications[certification - 1].name, obtained_date, expiration_date }));
@@ -48,10 +55,27 @@ const withNames = (path, row) => {
   if (!person || !path.startsWith('/staff-certifications')) return row;
   return { ...row, staff_name: `${person.first_name} ${person.last_name}`, certification_name: certifications.find(c => c.id === Number(row.certification))?.name };
 };
+const dashboard = () => {
+  const start = new Date(), iso = (n) => { const d = new Date(start); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+  const on = (d) => shifts.filter(s => s.start_datetime.startsWith(d));
+  const short = (s) => s.assigned_count < s.min_staff;
+  const coverage = Array.from({ length: 7 }, (_, n) => ({ date: iso(n), total: on(iso(n)).length, uncovered: on(iso(n)).filter(short).length }));
+  const uncovered = coverage.flatMap(c => on(c.date).filter(short)).map(s => ({ id: s.id, service: s.service_name, care_unit: s.care_unit_name, shift_type: s.shift_type_name, is_night: s.is_night, start: s.start_datetime, missing: s.min_staff - s.assigned_count }));
+  const count = (rows) => rows.reduce((n, s) => n + s.assigned_count, 0);
+  const [dayTeam, nightTeam] = [count(on(iso(0)).filter(s => !s.is_night)), count(on(iso(0)).filter(s => s.is_night))];
+  return {
+    today: iso(0), total_staff_actif: staff.filter(s => s.is_active).length, absents_aujourd_hui: 2,
+    gardes_cette_semaine: coverage.reduce((n, c) => n + c.total, 0), gardes_non_couvertes_7j: uncovered.length,
+    services, coverage, uncovered: uncovered.slice(0, 6), my_shifts: [], training_requests: 0,
+    staff_by_hour: Array.from({ length: 24 }, (_, h) => (h >= 7 && h < 19 ? dayTeam : nightTeam)),
+    certifications_expired: staffCertifications.filter(c => c.expiration_date && c.expiration_date <= iso(0)).length,
+    certifications_soon: staffCertifications.filter(c => c.expiration_date > iso(0) && c.expiration_date <= iso(60)).length,
+  };
+};
 const pathOf = url => (url || '').replace(/^.*\/api/, '').split('?')[0];
 const dataFor = path => {
   if (path.startsWith('/auth/me')) return { user: { username: 'Démo', role: 'admin', staff: null, staff_name: null } };
-  if (path.startsWith('/dashboard')) return { total_staff_actif: staff.filter(s => s.is_active).length, absents_aujourd_hui: 2, gardes_cette_semaine: 24, gardes_non_couvertes_7j: 4, services };
+  if (path.startsWith('/dashboard')) return dashboard();
   if (path.startsWith('/staff-certifications')) return staffCertifications;
   if (path.startsWith('/staff')) return staff;
   if (path.startsWith('/shifts')) return shifts;

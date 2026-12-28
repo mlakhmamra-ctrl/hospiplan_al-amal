@@ -1,15 +1,8 @@
 import { useState, useEffect } from 'react';
 import api from '../api/client';
+import MoreRows from '../components/MoreRows';
+import { dateTime } from '../lib/dates';
 import { useAuth } from '../hooks/useAuth';
-
-const fmtDt = (dt) => {
-  if (!dt) return '';
-  try {
-    const d = new Date(dt);
-    return d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric'}) + ' ' +
-           d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-  } catch { return dt; }
-};
 
 function AssignmentForm({ onSaved }) {
   const [staffList, setStaffList]   = useState([]);
@@ -60,7 +53,7 @@ function AssignmentForm({ onSaved }) {
           )}
         </div>
       )}
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16,marginBottom:16}}>
+      <div className="grid-form" style={{'--cols':'1fr 1fr',marginBottom:16}}>
         <div>
           <label className="form-label">Soignant</label>
           <select value={staffId} onChange={e=>{setStaffId(e.target.value);setResult(null);}}>
@@ -72,7 +65,7 @@ function AssignmentForm({ onSaved }) {
             ))}
           </select>
           {selectedStaff && (
-            <div style={{marginTop:8,padding:'8px 12px',background:'#f8fafc',borderRadius:6,fontSize:12,color:'#4a5568'}}>
+            <div style={{marginTop:8,padding:'8px 12px',background:'var(--paper)',borderRadius:6,fontSize:12,color:'var(--muted)'}}>
               <div><b>Service :</b> {selectedStaff.service || 'N/A'}</div>
               <div><b>Contrat :</b> {selectedStaff.active_contract?.type || 'N/A'} ({selectedStaff.active_contract?.workload_percent}%)</div>
             </div>
@@ -84,14 +77,14 @@ function AssignmentForm({ onSaved }) {
             <option value="">— Sélectionner —</option>
             {shiftsList.map(s=>(
               <option key={s.id} value={s.id}>
-                {s.service_name} › {fmtDt(s.start_datetime)} ({s.shift_type_name})
+                {s.service_name} › {dateTime(s.start_datetime)} ({s.shift_type_name})
               </option>
             ))}
           </select>
           {selectedShift && (
-            <div style={{marginTop:8,padding:'8px 12px',background:'#f8fafc',borderRadius:6,fontSize:12,color:'#4a5568'}}>
+            <div style={{marginTop:8,padding:'8px 12px',background:'var(--paper)',borderRadius:6,fontSize:12,color:'var(--muted)'}}>
               <div><b>Unité :</b> {selectedShift.care_unit_name}</div>
-              <div><b>Créneau :</b> {fmtDt(selectedShift.start_datetime)} → {fmtDt(selectedShift.end_datetime)}</div>
+              <div><b>Créneau :</b> {dateTime(selectedShift.start_datetime)} → {dateTime(selectedShift.end_datetime)}</div>
               <div><b>Effectif :</b> {selectedShift.assigned_count}/{selectedShift.min_staff} min.</div>
               {selectedShift.required_certifications?.length > 0 && (
                 <div><b>Certifs :</b> {selectedShift.required_certifications.map(c=>c.certification_name).join(', ')}</div>
@@ -108,6 +101,7 @@ function AssignmentForm({ onSaved }) {
 }
 
 export default function AssignmentPage() {
+  const [limit, setLimit] = useState(50);
   const { isManager } = useAuth();
   const [items, setItems]   = useState([]);
   const [loading, setLoading] = useState(true);
@@ -139,7 +133,7 @@ export default function AssignmentPage() {
       {isManager && <AssignmentForm onSaved={() => setTick(t=>t+1)} />}
 
       <div className="card" style={{marginTop:20,padding:0}}>
-        <div style={{padding:'16px 24px',borderBottom:'1px solid #f0f3f7',fontSize:13,fontWeight:600,color:'#6b7a8d'}}>
+        <div style={{padding:'16px 24px',borderBottom:'1px solid var(--line)',fontSize:13,fontWeight:600,color:'var(--muted)'}}>
           Affectations enregistrées ({items.length})
         </div>
         {loading ? (
@@ -151,23 +145,23 @@ export default function AssignmentPage() {
         ) : error ? (
           <div style={{padding:24}} className="alert alert-error">{error}</div>
         ) : items.length === 0 ? (
-          <div style={{padding:32,textAlign:'center',color:'#8a96a8'}}>Aucune affectation</div>
+          <div style={{padding:32,textAlign:'center',color:'var(--muted)'}}>Aucune affectation</div>
         ) : (
-          <table className="hp-table">
+          <><table className="hp-table">
             <thead>
               <tr><th>Soignant</th><th>Service › Unité</th><th>Type</th><th>Créneau</th><th></th></tr>
             </thead>
             <tbody>
-              {items.map(a => (
+              {items.slice(0, limit).map(a => (
                 <tr key={a.id}>
-                  <td style={{fontWeight:500}}>{a.staff_name}</td>
-                  <td>
+                  <td data-label="Soignant" style={{fontWeight:500}}>{a.staff_name}</td>
+                  <td data-label="Unité">
                     <div>{a.shift_info?.service}</div>
-                    <div style={{fontSize:12,color:'#8a96a8'}}>{a.shift_info?.care_unit}</div>
+                    <div style={{fontSize:12,color:'var(--muted)'}}>{a.shift_info?.care_unit}</div>
                   </td>
-                  <td><span className="badge badge-gray">{a.shift_info?.type}</span></td>
-                  <td style={{fontSize:13}}>
-                    {a.shift_info ? `${fmtDt(a.shift_info.start)} → ${fmtDt(a.shift_info.end)}` : '—'}
+                  <td data-label="Type"><span className="badge badge-gray">{a.shift_info?.type}</span></td>
+                  <td data-label="Créneau" style={{fontSize:13}}>
+                    {a.shift_info ? `${dateTime(a.shift_info.start)} → ${dateTime(a.shift_info.end)}` : '—'}
                   </td>
                   <td style={{textAlign:'right'}}>
                     {isManager && <button className="btn btn-danger btn-sm" onClick={()=>remove(a.id)}>Retirer</button>}
@@ -176,6 +170,7 @@ export default function AssignmentPage() {
               ))}
             </tbody>
           </table>
+<MoreRows total={items.length} shown={limit} onMore={() => setLimit(l => l + 100)}/></>
         )}
       </div>
     </div>
