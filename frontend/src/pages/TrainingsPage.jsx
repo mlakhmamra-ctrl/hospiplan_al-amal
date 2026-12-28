@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { enrollmentsApi, refApi, sessionsApi, staffApi, trainingsApi } from '../api/endpoints';
 import ConflictAlert from '../components/ConflictAlert';
 import { useAuth } from '../hooks/useAuth';
+import Person from '../components/Person';
 
 const rowsOf = (r) => r.data.results || r.data || [];
 const fmt = (d) => new Date(d).toLocaleDateString('fr-FR');
@@ -183,7 +184,7 @@ function SessionPanel({ session, onChanged, onClose }) {
                     onChange={() => setAbsent(a => a.includes(r.id) ? a.filter(x => x !== r.id) : [...a, r.id])}/>
                 )}</td>
               )}
-              <td data-label="Soignant" style={{fontWeight:500}}>{r.staff_name}</td>
+              <td data-label="Soignant"><Person name={r.staff_name}/></td>
               <td data-label="Statut"><Badge of={ENROLLMENT_STATUS} value={r.status}/></td>
               <td style={{textAlign:'right'}}>
                 {planned && ['requested', 'refused'].includes(r.status) && (

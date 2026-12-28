@@ -287,18 +287,28 @@ def _wall_clock(value):
     return timezone.localtime(value).replace(tzinfo=None) if timezone.is_aware(value) else value
 
 
-def _staff_by_hour(day, shifts):
-    """Nombre de soignants en poste pour chacune des 24 heures de la journée."""
-    midnight = datetime.combine(day, time())
+DUTY_DAY_START = 7   # la journée de garde va de 7 h à 7 h le lendemain
+
+
+def _now():
+    return timezone.localtime().replace(tzinfo=None)
+
+
+def _duty_day(now):
+    """Avant 7 h, on est encore dans la journée de garde de la veille."""
+    return (now - timedelta(hours=DUTY_DAY_START)).date()
+
+
+def _day_shifts(day, shifts):
+    """Gardes en cours à un moment de la journée de garde `day`."""
+    begin = datetime.combine(day, time(DUTY_DAY_START))
     rows = [
-        (_wall_clock(s.start_datetime), _wall_clock(s.end_datetime), s.assigned)
-        for s in shifts.filter(**on_days('start_datetime', day - timedelta(days=1), day))
+        {**_describe_shift(s), 'assigned': s.assigned, 'min_staff': s.min_staff}
+        for s in shifts.filter(**on_days('start_datetime', day - timedelta(days=1), day + timedelta(days=1)))
+                       .select_related('care_unit__service', 'shift_type')
+                       .order_by('care_unit__service__name', 'care_unit__name', 'start_datetime', 'id')
     ]
-    return [
-        sum(n for start, end, n in rows
-            if start < midnight + timedelta(hours=h + 1) and end > midnight + timedelta(hours=h))
-        for h in range(24)
-    ]
+    return [r for r in rows if r['end'] > begin and r['start'] < begin + timedelta(days=1)]
 
 
 def _describe_shift(shift):
@@ -327,14 +337,15 @@ def _to_follow(certifications, enrollments, today):
 def _personal_dashboard(user, today):
     """Accueil d'un soignant : uniquement ce qui le concerne."""
     staff_id = user.account.staff_id
-    now = timezone.localtime().replace(tzinfo=None)
+    now = _now()
+    duty_day = _duty_day(now)
     shifts = list(Shift.objects.filter(
         assignments__staff=staff_id,
         **on_days('start_datetime', today - timedelta(days=1), today + timedelta(days=30)),
     ).select_related('care_unit__service', 'shift_type').order_by('start_datetime', 'id'))
     mine = [_describe_shift(s) for s in shifts]
     upcoming = [s for s in mine if s['end'] > now]
-    week = [s for s in mine if today <= s['start'].date() <= today + timedelta(days=6)]
+    week = [s for s in mine if duty_day <= s['start'].date() <= duty_day + timedelta(days=6)]
     team = Staff.objects.filter(assignments__shift=upcoming[0]['id']).exclude(
         pk=staff_id).order_by('last_name', 'first_name') if upcoming else []
     absences = Absence.objects.filter(staff=staff_id).filter(
@@ -344,7 +355,8 @@ def _personal_dashboard(user, today):
     return {
         'scope':       'personal',
         'today':       today,
-        'week':        [today + timedelta(days=n) for n in range(7)],
+        'duty_day':    duty_day,
+        'week':        [duty_day + timedelta(days=n) for n in range(7)],
         'week_shifts': week,
         'week_hours':  round(sum((s['end'] - s['start']).total_seconds() for s in week) / 3600, 1),
         'my_shifts':   upcoming[:5],
@@ -400,6 +412,9 @@ def dashboard(request):
             service['uncovered'] += 1
             uncovered.append({**_describe_shift(shift), 'missing': shift.min_staff - shift.assigned})
 
+    now = _now()
+    duty_day = _duty_day(now)
+    today_shifts = _day_shifts(duty_day, shifts)
     return Response({
         'scope':                   'service' if managed else 'hospital',
         'today':                   today,
@@ -412,7 +427,9 @@ def dashboard(request):
         'gardes_cette_semaine':    sum(d['total'] for d in coverage.values()),
         'gardes_non_couvertes_7j': len(uncovered),
         'services':                list(by_service.values()),
-        'staff_by_hour':           _staff_by_hour(today, shifts),
+        'duty_day':                duty_day,
+        'today_shifts':            today_shifts,
+        'on_duty':                 sum(s['assigned'] for s in today_shifts if s['start'] <= now < s['end']),
         'coverage':                [{'date': d, **c} for d, c in coverage.items()],
         'uncovered':               uncovered[:6],
         **_to_follow(StaffCertification.objects.filter(staff__in=staff),

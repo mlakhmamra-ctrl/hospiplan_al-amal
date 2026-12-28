@@ -6,6 +6,7 @@ import MoreRows from '../components/MoreRows';
 import { useAuth } from '../hooks/useAuth';
 import TeamToggle from '../components/TeamToggle';
 import { useTeam } from '../hooks/useTeam';
+import Person from '../components/Person';
 
 const fmtDate = (d) => {
   if(!d) return '—';
@@ -193,7 +194,7 @@ export default function CertificationsPage() {
             <tbody>
               {shown.slice(0, limit).map(sc => (
                 <tr key={sc.id}>
-                  <td data-label="Soignant" style={{fontWeight:500}}>{sc.staff_name}</td>
+                  <td data-label="Soignant"><Person name={sc.staff_name}/></td>
                   <td data-label="Certification">{sc.certification_name}</td>
                   <td data-label="Obtenue le">{fmtDate(sc.obtained_date)}</td>
                   <td data-label="Expire le">{fmtDate(sc.expiration_date)}</td>

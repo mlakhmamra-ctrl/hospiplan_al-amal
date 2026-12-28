@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import api from '../api/client';
 import MoreRows from '../components/MoreRows';
 import { useAuth } from '../hooks/useAuth';
+import { useSearchParams } from 'react-router-dom';
+import Person from '../components/Person';
 import TeamToggle from '../components/TeamToggle';
 import { useTeam } from '../hooks/useTeam';
 
@@ -187,7 +189,10 @@ export default function StaffPage() {
   const { query } = scope;
   const [limit, setLimit] = useState(50);
   const { isAdmin } = useAuth();
-  const [filter, setFilter]   = useState('');
+  // La recherche Ctrl+K ouvre la page avec ?q=nom
+  const [params, setParams]   = useSearchParams();
+  const filter = params.get('q') || '';
+  const setFilter = (q) => setParams(q ? { q } : {}, { replace: true });
   const [modal, setModal]     = useState(null);
   const [items, setItems]     = useState([]);
   const [loading, setLoading] = useState(true);
@@ -260,8 +265,7 @@ export default function StaffPage() {
               {filtered.slice(0, limit).map(s => (
                 <tr key={s.id}>
                   <td data-label="Soignant">
-                    <div style={{fontWeight:500,color:'var(--ink)'}}>{s.first_name} {s.last_name}</div>
-                    <div style={{fontSize:12,color:'var(--muted)'}}>{s.email}</div>
+                    <Person name={`${s.first_name} ${s.last_name}`} sub={s.email}/>
                   </td>
                   <td data-label="Rôles">
                     <div className="tag-row">

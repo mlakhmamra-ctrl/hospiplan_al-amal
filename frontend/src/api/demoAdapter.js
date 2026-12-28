@@ -61,8 +61,10 @@ const dashboard = () => {
   const short = (s) => s.assigned_count < s.min_staff;
   const coverage = Array.from({ length: 7 }, (_, n) => ({ date: iso(n), total: on(iso(n)).length, uncovered: on(iso(n)).filter(short).length }));
   const uncovered = coverage.flatMap(c => on(c.date).filter(short)).map(s => ({ id: s.id, service: s.service_name, care_unit: s.care_unit_name, shift_type: s.shift_type_name, is_night: s.is_night, start: s.start_datetime, missing: s.min_staff - s.assigned_count }));
-  const count = (rows) => rows.reduce((n, s) => n + s.assigned_count, 0);
-  const [dayTeam, nightTeam] = [count(on(iso(0)).filter(s => !s.is_night)), count(on(iso(0)).filter(s => s.is_night))];
+  const clock = `${iso(0)}T${start.toTimeString().slice(0, 5)}`;
+  const duty_day = iso(start.getHours() < 7 ? -1 : 0);
+  const today_shifts = on(duty_day)
+    .map(s => ({ id: s.id, service: s.service_name, care_unit: s.care_unit_name, shift_type: s.shift_type_name, is_night: s.is_night, start: s.start_datetime, end: s.end_datetime, assigned: s.assigned_count, min_staff: s.min_staff }));
   return {
     today: iso(0), total_staff_actif: staff.filter(s => s.is_active).length, absents_aujourd_hui: 2,
     gardes_cette_semaine: coverage.reduce((n, c) => n + c.total, 0), gardes_non_couvertes_7j: uncovered.length,
@@ -71,7 +73,7 @@ const dashboard = () => {
       const rows = coverage.flatMap(c => on(c.date)).filter(x => x.service_name === s.name);
       return { ...s, total: rows.length, uncovered: rows.filter(short).length };
     }),
-    staff_by_hour: Array.from({ length: 24 }, (_, h) => (h >= 7 && h < 19 ? dayTeam : nightTeam)),
+    duty_day, today_shifts, on_duty: today_shifts.filter(s => s.start.slice(0, 16) <= clock && s.end.slice(0, 16) > clock).reduce((n, s) => n + s.assigned, 0),
     certifications_expired: staffCertifications.filter(c => c.expiration_date && c.expiration_date <= iso(0)).length,
     certifications_soon: staffCertifications.filter(c => c.expiration_date > iso(0) && c.expiration_date <= iso(60)).length,
   };

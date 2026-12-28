@@ -5,8 +5,9 @@ Les modèles sont en managed=False : la base de test ne contient donc pas leurs
 tables, qui sont créées ici avec le vrai schéma de « SQL HOSPIPLAN.sql ».
 """
 import random
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from io import StringIO
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -514,6 +515,8 @@ class DashboardTests(PlanningTestCase):
         self.covered = self.shift(self.offset, 0, min_staff=1, hours=24)
         self.empty = self.shift(self.offset, 15)
         self.shift(self.offset + 7, 7)   # hors des 7 jours
+        self.overnight = self.shift(self.offset - 1, 23, self.night)
+        self.yesterday = self.shift(self.offset - 1, 7)
         ShiftAssignment.objects.create(staff=self.a, shift=self.covered)
 
     def dashboard_of(self, role, staff):
@@ -530,7 +533,20 @@ class DashboardTests(PlanningTestCase):
         self.assertEqual((data['gardes_cette_semaine'], data['gardes_non_couvertes_7j']), (3, 2))
         self.assertEqual(data['uncovered'][0]['id'], self.empty.id)
         self.assertEqual([(u['missing'], u['is_night']) for u in data['uncovered']], [(1, False), (2, True)])
-        self.assertEqual(sum(data['staff_by_hour']), 24)
+
+    def test_duty_day_runs_from_7_to_7(self):
+        today = date.today()
+        for hour, day, expected in (
+            (12, today, [self.covered, self.empty]),
+            # À 3 h, on est encore dans la journée de garde commencée la veille
+            (3, today - timedelta(days=1), [self.yesterday, self.overnight, self.covered]),
+        ):
+            with patch('api.views._now', return_value=datetime.combine(today, time(hour))):
+                data = self.client.get('/api/dashboard/').json()
+            self.assertEqual(data['duty_day'], day.isoformat())
+            self.assertEqual([s['id'] for s in data['today_shifts']], [s.id for s in expected])
+            self.assertEqual(data['on_duty'], 1)
+
         self.assertEqual([(s['total'], s['uncovered']) for s in data['services']], [(3, 2)])
 
     def test_cadre_sees_only_the_managed_service(self):

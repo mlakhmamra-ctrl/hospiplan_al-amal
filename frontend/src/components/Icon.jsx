@@ -8,6 +8,9 @@ const PATHS = {
   away:     'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM8.5 12h7',
   spark:    'M12 4v5M12 15v5M4 12h5M15 12h5M7 7l2 2M15 15l2 2M17 7l-2 2M9 15l-2 2',
   key:      'M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm4-4h9v4M17 11v3',
+  search:   'M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12Zm4.500-1.500L20 20',
+  clock:    'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM12 8v4l3 2',
+  more:     'M8 10l4-4 4 4M8 14l4 4 4-4',
   menu:     'M4 7h16M4 12h16M4 17h16',
   close:    'M6 6l12 12M18 6 6 18',
   left:     'M14 6l-6 6 6 6',
@@ -28,13 +31,12 @@ export default function Icon({ name, size = 20 }) {
   );
 }
 
-/** Étoile à huit branches des zelliges : deux carrés superposés. */
-export function Star({ size = 40 }) {
+/** Une croix faite de cinq cases de planning. */
+export function Logo({ size = 32 }) {
   return (
-    <svg className="star" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <rect x="8" y="8" width="24" height="24" fill="var(--saffron)"/>
-      <rect x="8" y="8" width="24" height="24" fill="var(--saffron)" transform="rotate(45 20 20)"/>
-      <path d="M20 13v14M13 20h14" stroke="var(--night-deep)" strokeWidth="4"/>
+    <svg className="logo" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8"/>
+      <path d="M13 6h6v6h-6zM6 13h6v6H6zM13 13h6v6h-6zM20 13h6v6h-6zM13 20h6v6h-6z"/>
     </svg>
   );
 }

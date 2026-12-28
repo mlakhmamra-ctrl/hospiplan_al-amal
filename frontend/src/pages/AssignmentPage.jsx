@@ -3,6 +3,7 @@ import api from '../api/client';
 import MoreRows from '../components/MoreRows';
 import { dateTime } from '../lib/dates';
 import { useAuth } from '../hooks/useAuth';
+import Person from '../components/Person';
 
 function AssignmentForm({ onSaved }) {
   const [staffList, setStaffList]   = useState([]);
@@ -154,7 +155,7 @@ export default function AssignmentPage() {
             <tbody>
               {items.slice(0, limit).map(a => (
                 <tr key={a.id}>
-                  <td data-label="Soignant" style={{fontWeight:500}}>{a.staff_name}</td>
+                  <td data-label="Soignant"><Person name={a.staff_name}/></td>
                   <td data-label="Unité">
                     <div>{a.shift_info?.service}</div>
                     <div style={{fontSize:12,color:'var(--muted)'}}>{a.shift_info?.care_unit}</div>

@@ -165,7 +165,8 @@ export default function ShiftsPage() {
       {modal && <ShiftModal onClose={() => setModal(false)} onSaved={() => { setModal(false); setVersion(v => v + 1); }}/>}
 
       <div className="page-header">
-        <div>
+        <div className="date-tile" aria-hidden="true"><small>{dayLabel(parseDay(day), { month: 'short' })}</small><b>{parseDay(day).getDate()}</b></div>
+        <div className="grow">
           <div className="page-title">{service === MINE ? 'Mes gardes' : 'Gardes'}</div>
           <div className="page-sub">
             Du {dayLabel(monday, { day: 'numeric', month: 'long' })} au {dayLabel(parseDay(to), { day: 'numeric', month: 'long', year: 'numeric' })}

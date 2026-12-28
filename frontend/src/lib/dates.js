@@ -23,3 +23,14 @@ export const periodOfShift = (s) => {
   if (s.is_night) return 'night';
   return Number((s.start_datetime || s.start).slice(11, 13)) < 12 ? 'morning' : 'afternoon';
 };
+
+// Une journée de garde va de 7 h à 7 h le lendemain : la nuit n'est pas coupée en deux
+export const DUTY_START = 7;
+
+/** Position d'une garde (en heures depuis 7 h) dans la journée de garde `day` ; null si elle n'y passe pas. */
+export function hoursOn(day, start, end) {
+  const begin = new Date(`${day}T0${DUTY_START}:00`);
+  const at = (v) => (new Date(v.slice(0, 16)) - begin) / 3600000;
+  const from = Math.max(at(start), 0), to = Math.min(at(end), 24);
+  return to > from ? { from, to } : null;
+}

@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import { refApi } from '../api/endpoints';
-import DayDial from '../components/DayDial';
 import Icon from '../components/Icon';
+import { Avatar } from '../components/Person';
+import Timeline from '../components/Timeline';
 import { isDemo, useAuth } from '../hooks/useAuth';
 import { useFetch } from '../hooks/useFetch';
-import { dayLabel, hour, parseDay, periodOfShift, wallDate } from '../lib/dates';
+import { dayLabel, hour, hoursOn, parseDay, PERIODS, periodOfShift, wallDate } from '../lib/dates';
 
 const CRITICALITY = { 1: ['badge-gray', 'Normal'], 2: ['badge-amber', 'Élevé'], 3: ['badge-red', 'Critique'] };
 const shortDate = (iso) => dayLabel(parseDay(iso), { day: 'numeric', month: 'long' });
@@ -52,76 +53,91 @@ function ToFollow({ data, personal }) {
   );
 }
 
+function Stat({ icon, label, value, hint, to, tone = '' }) {
+  return (
+    <Link to={to} className={`stat ${tone}`}>
+      <span className="stat-top">{label}<Icon name={icon} size={18}/></span>
+      <b>{value}</b>
+      <small>{hint}</small>
+    </Link>
+  );
+}
+
+function PeriodLegend({ missing }) {
+  return (
+    <ul className="legend">
+      {Object.entries(PERIODS).map(([k, p]) => <li key={k}><i className={`swatch p-${k}`}/>{p.label}</li>)}
+      {missing && <li><i className="swatch s-missing"/>À couvrir</li>}
+    </ul>
+  );
+}
+
+const DayTitle = ({ today, children }) => (
+  <div className="page-header">
+    <div className="date-tile" aria-hidden="true"><small>{dayLabel(parseDay(today), { month: 'short' })}</small><b>{parseDay(today).getDate()}</b></div>
+    {children}
+  </div>
+);
+
 /** Soignant : sa prochaine garde, sa semaine, son équipe. */
 function PersonalDashboard({ data }) {
+  const { user } = useAuth();
   const next = data.my_shifts[0];
   const nextDay = next?.start.slice(0, 10);
-  const when = nextDay === data.today ? "aujourd'hui" : next && dayLabel(parseDay(nextDay));
-  // Les heures de la prochaine garde, qui peut passer minuit
+  const when = nextDay === data.today ? "Aujourd'hui" : next && dayLabel(parseDay(nextDay));
   const onDuty = next && wallDate(next.start) <= new Date();
-  const from = next ? Number(next.start.slice(11, 13)) : 0;
-  const length = next ? Math.round((new Date(next.end) - new Date(next.start)) / 3600000) : 0;
-  const hours = Array.from({ length: 24 }, (_, h) => ((h - from + 24) % 24 < length ? 1 : 0));
+  const week = data.week.map(d => ({
+    key: d, label: dayLabel(parseDay(d), { weekday: 'long' }), sub: dayLabel(parseDay(d), { day: 'numeric', month: 'long' }),
+    current: d === data.duty_day, empty: 'Repos',
+    bars: data.week_shifts.flatMap(s => {
+      const at = hoursOn(d, s.start, s.end);
+      return at ? [{
+        ...at, id: s.id, period: periodOfShift(s), text: s.care_unit, to_: `/gardes?date=${s.start.slice(0, 10)}`,
+        title: `${s.care_unit}, de ${hour(s.start)} à ${hour(s.end)}`,
+      }] : [];
+    }),
+  }));
 
   return (
     <div>
-      <section className="hero">
-        <div className="hero-text">
-          <p className="hero-date">{dayLabel(parseDay(data.today))}</p>
-          <h1>{!next ? 'Aucune garde prévue pour vous.' : onDuty ? `Vous êtes de garde jusqu'à ${hour(next.end)}.` : `Votre prochaine garde : ${when}, ${hour(next.start)}.`}</h1>
-          {next && <p className="hero-place">{next.care_unit}, {next.service}</p>}
-          <dl className="facts">
-            <div><dt>Gardes sur 7 jours</dt><dd>{data.week_shifts.length}</dd></div>
-            <div><dt>Heures sur 7 jours</dt><dd>{String(data.week_hours).replace('.', ',')} h</dd></div>
-            <div><dt>Gardes sur 30 jours</dt><dd>{data.month_count}</dd></div>
-          </dl>
-          <div className="hero-actions">
-            <Link className="btn btn-saffron" to="/gardes">Voir mes gardes</Link>
-          </div>
+      <DayTitle today={data.today}>
+        <div className="grow">
+          <h1 className="page-title">Bonjour {user.staff_name?.split(' ')[0] || user.username}</h1>
+          <p className="page-sub first-cap">{dayLabel(parseDay(data.today))}</p>
         </div>
-        {next && <DayDial hours={hours} center={{ value: hour(next.start), label: `jusqu'à ${hour(next.end)}` }}/>}
-      </section>
+        <Link className="btn btn-primary" to="/gardes">Voir mes gardes</Link>
+      </DayTitle>
 
-      <section className="card my-week">
-        <h2>Ma semaine</h2>
-        <ol>
-          {data.week.map(d => {
-            const shifts = data.week_shifts.filter(s => s.start.slice(0, 10) === d);
-            return (
-              <li key={d} className={d === data.today ? 'today' : ''}>
-                <span className="my-day">{dayLabel(parseDay(d), { weekday: 'short' })} <b>{parseDay(d).getDate()}</b></span>
-                {shifts.map(s => (
-                  <Link key={s.id} to={`/gardes?date=${d}`} className={`my-shift edge-${periodOfShift(s)}`}>
-                    <b>{hour(s.start)} – {hour(s.end)}</b><span>{s.care_unit}</span>
-                  </Link>
-                ))}
-                {shifts.length === 0 && <span className="my-rest">Repos</span>}
-              </li>
-            );
-          })}
-        </ol>
+      <div className="next-grid">
+        <section className={`card next-shift ${next ? `edge-${periodOfShift(next)}` : ''}`}>
+          <p className="next-kicker">{!next ? 'Prochaine garde' : onDuty ? <><i className="live"/>Vous êtes de garde</> : 'Prochaine garde'}</p>
+          {next ? (
+            <>
+              <p className="next-hours">{hour(next.start)} <span>→</span> {hour(next.end)}</p>
+              <p className="first-cap"><b>{when}</b> · {next.care_unit}, {next.service}</p>
+              {data.team.length > 0 && (
+                <div className="crew">
+                  <span className="crew-faces">{data.team.slice(0, 5).map((n, i) => <span key={i} title={n}><Avatar name={n}/></span>)}</span>
+                  <span>avec {data.team.slice(0, 2).join(', ')}{data.team.length > 2 && ` et ${plural(data.team.length - 2, 'autre', 'autres')}`}</span>
+                </div>
+              )}
+            </>
+          ) : <p className="empty">Aucune garde prévue pour vous dans les 30 jours.</p>}
+        </section>
+        <Stat icon="calendar" label="Gardes sur 7 jours" value={data.week_shifts.length} hint={`${data.month_count} sur 30 jours`} to="/gardes"/>
+        <Stat icon="clock" label="Heures sur 7 jours" value={`${String(data.week_hours).replace('.', ',')} h`} hint="gardes planifiées" to="/gardes"/>
+      </div>
+
+      <section className="card">
+        <div className="card-head"><h2>Ma semaine</h2><PeriodLegend/></div>
+        <Timeline rows={week} label="Jour"/>
       </section>
 
       <div className="dash-grid">
         <section className="card">
-          <h2>Mes prochaines gardes</h2>
-          <ul className="plain">
-            {data.my_shifts.map(s => <ShiftRow key={s.id} shift={s}><span className="badge badge-gray">{s.service}</span></ShiftRow>)}
-          </ul>
-          {!next && <p className="empty">Votre cadre n'a pas encore publié de garde pour vous.</p>}
-        </section>
-        <section className="card">
-          <h2>{onDuty ? 'De garde avec vous' : 'Avec vous à la prochaine garde'}</h2>
-          <ul className="plain people">
-            {data.team.slice(0, 6).map((name, i) => <li key={i}>{name}</li>)}
-          </ul>
-          {data.team.length > 6 && <p className="empty">et {data.team.length - 6} autres</p>}
-          {data.team.length === 0 && <p className="empty">Personne d'autre pour le moment.</p>}
-        </section>
-        <section className="card">
           <h2>Mes absences</h2>
           <ul className="plain services">
-            {data.absences.map(a => <li key={a.id}><span>{a.type}</span><span>{shortDate(a.start)} – {shortDate(a.end)}</span></li>)}
+            {data.absences.map(a => <li key={a.id}><span>{a.type}</span><span className="count">{shortDate(a.start)} – {shortDate(a.end)}</span></li>)}
           </ul>
           {data.absences.length === 0 && <p className="empty">Aucune absence en cours ou à venir.</p>}
         </section>
@@ -131,27 +147,30 @@ function PersonalDashboard({ data }) {
   );
 }
 
+/** Histogramme empilé des 7 jours : couvertes en gris, à couvrir en rouge. */
 function Coverage({ days }) {
   const busiest = Math.max(...days.map(d => d.total), 1);
   return (
     <section className="card">
-      <h2>Couverture des 7 prochains jours</h2>
-      <ul className="legend">
-        <li><i className="swatch s-ok"/>Couvertes</li>
-        <li><i className="swatch s-missing"/>À couvrir</li>
-      </ul>
-      <ul className="coverage">
+      <div className="card-head">
+        <h2>Couverture des 7 prochains jours</h2>
+        <ul className="legend">
+          <li><i className="swatch s-ok"/>Couvertes</li>
+          <li><i className="swatch s-missing"/>À couvrir</li>
+        </ul>
+      </div>
+      <ul className="columns">
         {days.map(d => {
           const text = `${d.total - d.uncovered} couvertes sur ${d.total}`;
           return (
             <li key={d.date}>
               <Link to={`/gardes?date=${d.date}`} title={text} aria-label={`${dayLabel(parseDay(d.date))} : ${text}`}>
-                <span className="coverage-day">{dayLabel(parseDay(d.date), { weekday: 'short', day: 'numeric' })}</span>
-                <span className="coverage-bar">
-                  {d.total > d.uncovered && <i className="s-ok" style={{width:`${(d.total - d.uncovered) / busiest * 100}%`}}/>}
-                  {d.uncovered > 0 && <i className="s-missing" style={{width:`${d.uncovered / busiest * 100}%`}}/>}
+                <span className={d.uncovered > 0 ? 'count-bad' : 'count'}>{d.uncovered > 0 ? d.uncovered : d.total > 0 ? <Icon name="check" size={16}/> : '—'}</span>
+                <span className="column">
+                  {d.uncovered > 0 && <i className="s-missing" style={{ height: `${d.uncovered / busiest * 100}%` }}/>}
+                  {d.total > d.uncovered && <i className="s-ok" style={{ height: `${(d.total - d.uncovered) / busiest * 100}%` }}/>}
                 </span>
-                <span className="coverage-count">{d.uncovered > 0 ? `${d.uncovered} à couvrir` : d.total > 0 ? 'Complet' : 'Aucune garde'}</span>
+                <span className="column-day">{dayLabel(parseDay(d.date), { weekday: 'short' })} <b>{parseDay(d.date).getDate()}</b></span>
               </Link>
             </li>
           );
@@ -163,36 +182,66 @@ function Coverage({ days }) {
 
 /** Administrateur : tout l'hôpital. Cadre : les services qu'il dirige. */
 function ManagerDashboard({ data }) {
-  const { isAdmin } = useAuth();
   const own = data.scope === 'service';
   const missing = data.gardes_non_couvertes_7j;
-  const lastDay = dayLabel(parseDay(data.coverage[6].date), { weekday: 'long' });
-  const headline = missing > 0
-    ? `${plural(missing, 'garde', 'gardes')} à couvrir d'ici ${lastDay}.`
-    : data.gardes_cette_semaine > 0 ? 'Toutes les gardes sont couvertes cette semaine.' : 'Aucune garde prévue cette semaine.';
+  const units = new Map();
+  for (const s of data.today_shifts) {
+    const key = `${s.service}/${s.care_unit}`;
+    if (!units.has(key)) units.set(key, { key, label: s.care_unit, sub: s.service, bars: [] });
+    const short = s.min_staff - s.assigned;
+    units.get(key).bars.push({
+      ...hoursOn(data.duty_day, s.start, s.end), id: s.id, period: periodOfShift(s), missing: short > 0,
+      text: short > 0 ? `manque ${short}` : `${s.assigned} en poste`,
+      title: `${s.care_unit}, de ${hour(s.start)} à ${hour(s.end)} : ${s.assigned} affecté(s) pour ${s.min_staff} requis`,
+      to_: `/gardes?date=${s.start.slice(0, 10)}&service=${encodeURIComponent(s.service)}`,
+    });
+  }
 
   return (
     <div>
-      <section className="hero">
-        <div className="hero-text">
-          <p className="hero-date">{dayLabel(parseDay(data.today))}</p>
-          <p className="hero-scope">{own ? data.services.map(s => s.name).join(', ') : "Tout l'hôpital"}</p>
-          <h1>{headline}</h1>
-          <dl className="facts">
-            <div><dt>{own ? 'Dans votre équipe' : 'Soignants actifs'}</dt><dd>{data.total_staff_actif}</dd></div>
-            <div><dt>Absents aujourd'hui</dt><dd>{data.absents_aujourd_hui}</dd></div>
-            <div><dt>Gardes sur 7 jours</dt><dd>{data.gardes_cette_semaine}</dd></div>
-          </dl>
-          <div className="hero-actions">
-            <Link className="btn btn-saffron" to="/gardes">Ouvrir le calendrier</Link>
-            {missing > 0 && <Link className="btn btn-onnight" to="/planning">Remplir automatiquement</Link>}
-          </div>
+      <DayTitle today={data.today}>
+        <div className="grow">
+          <h1 className="page-title">{own ? data.services.map(s => s.name).join(', ') : "Tout l'hôpital"}</h1>
+          <p className="page-sub first-cap">{dayLabel(parseDay(data.today))}</p>
         </div>
-        <DayDial hours={data.staff_by_hour}/>
+        <Link className="btn btn-ghost" to="/gardes">Ouvrir le calendrier</Link>
+        {missing > 0 && <Link className="btn btn-primary" to="/planning"><Icon name="spark" size={18}/>Remplir automatiquement</Link>}
+      </DayTitle>
+
+      <div className="stats">
+        <Stat icon={missing > 0 ? 'alert' : 'check'} tone={missing > 0 ? 'bad' : 'good'} label="Gardes à couvrir" value={missing}
+          hint={`sur ${data.gardes_cette_semaine} dans les 7 jours`} to="/gardes"/>
+        <Stat icon="people" label="En poste maintenant" value={data.on_duty} hint={`${data.total_staff_actif} soignants actifs`} to="/soignants"/>
+        <Stat icon="away" label="Absents aujourd'hui" value={data.absents_aujourd_hui} hint={own ? 'dans votre équipe' : 'tous services'} to="/absences"/>
+        <Stat icon="badge" label="Certifications expirées" value={data.certifications_expired} hint={`${data.certifications_soon} de plus sous 60 jours`} to="/certifications?statut=expired"/>
+      </div>
+
+      <section className="card">
+        <div className="card-head"><h2>{data.duty_day === data.today ? "La journée de garde, heure par heure" : 'La garde de nuit en cours'}</h2><PeriodLegend missing/></div>
+        <Timeline rows={[...units.values()]} label="Unité" nowIn="all"/>
+        {units.size === 0 && <p className="empty">Aucune garde aujourd'hui.</p>}
       </section>
 
       <div className="dash-grid">
-        {!own && (
+        <Coverage days={data.coverage}/>
+        <section className="card">
+          <h2>À couvrir en priorité</h2>
+          <ul className="plain">
+            {data.uncovered.slice(0, 5).map(s => (
+              <ShiftRow key={s.id} shift={s}><span className="badge badge-red">manque {s.missing}</span></ShiftRow>
+            ))}
+          </ul>
+          {data.uncovered.length === 0 && <p className="empty">Rien à couvrir cette semaine.</p>}
+        </section>
+        {own ? (
+          <section className="card">
+            <h2>Absents de l'équipe aujourd'hui</h2>
+            <ul className="plain services">
+              {data.absent_staff.map(a => <li key={a.id}><span>{a.name}</span><span className="count">{a.type}, jusqu'au {shortDate(a.end)}</span></li>)}
+            </ul>
+            {data.absent_staff.length === 0 && <p className="empty">Toute l'équipe est disponible.</p>}
+          </section>
+        ) : (
           <section className="card">
             <h2>Situation par service</h2>
             <ul className="plain services">
@@ -210,29 +259,7 @@ function ManagerDashboard({ data }) {
             </ul>
           </section>
         )}
-        <Coverage days={data.coverage}/>
-        <section className="card">
-          <h2>Gardes à couvrir en priorité</h2>
-          <ul className="plain">
-            {data.uncovered.map(s => (
-              <ShiftRow key={s.id} shift={s}><span className="badge badge-red">manque {s.missing}</span></ShiftRow>
-            ))}
-          </ul>
-          {data.uncovered.length === 0 && <p className="empty">Rien à couvrir cette semaine.</p>}
-        </section>
-        {own && (
-          <section className="card">
-            <h2>Absents de l'équipe aujourd'hui</h2>
-            <ul className="plain services">
-              {data.absent_staff.map(a => <li key={a.id}><span>{a.name}</span><span className="count">{a.type}, jusqu'au {shortDate(a.end)}</span></li>)}
-            </ul>
-            {data.absent_staff.length === 0 && <p className="empty">Toute l'équipe est disponible.</p>}
-          </section>
-        )}
-        <div>
-          <ToFollow data={data}/>
-          {isAdmin && !isDemo && <Link className="btn btn-ghost admin-link" to="/comptes">Gérer les comptes</Link>}
-        </div>
+        <ToFollow data={data}/>
       </div>
     </div>
   );

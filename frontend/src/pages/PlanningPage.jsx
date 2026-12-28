@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import api from '../api/client';
+import Person from '../components/Person';
 
 export default function PlanningPage() {
   const [dates, setDates] = useState({ start: '', end: '' });
@@ -105,7 +106,7 @@ export default function PlanningPage() {
             <tbody>
               {result.preview.map((a,i) => (
                 <tr key={i}>
-                  <td data-label="Soignant" style={{fontWeight:500}}>{a.staff_name}</td>
+                  <td data-label="Soignant"><Person name={a.staff_name}/></td>
                   <td data-label="Garde" style={{fontSize:13}}>{a.shift_info}</td>
                 </tr>
               ))}

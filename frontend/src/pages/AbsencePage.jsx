@@ -4,6 +4,7 @@ import ConflictAlert from '../components/ConflictAlert';
 import { useAuth } from '../hooks/useAuth';
 import TeamToggle from '../components/TeamToggle';
 import { useTeam } from '../hooks/useTeam';
+import Person from '../components/Person';
 
 const fmtDate = (d) => {
   if (!d) return '';
@@ -146,7 +147,7 @@ export default function AbsencePage() {
 
   const Row = ({ a }) => (
     <tr>
-      <td data-label="Soignant" style={{fontWeight:500}}>{a.staff_name}</td>
+      <td data-label="Soignant"><Person name={a.staff_name}/></td>
       <td data-label="Type">
         <span className={`badge ${TYPE_COLOR[a.absence_type_name]||'badge-gray'}`}>
           {a.absence_type_name}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { assignmentsApi } from '../api/endpoints';
 import { addDays, dayLabel, hour, isoDay, PERIODS, periodOfShift, wallDate } from '../lib/dates';
 import Icon from './Icon';
+import Person from './Person';
 
 /** Détail d'une garde : équipe, horaires et certifications. */
 function ShiftDetail({ shift, onClose, onRemove }) {
@@ -20,10 +21,10 @@ function ShiftDetail({ shift, onClose, onRemove }) {
   const period = periodOfShift(shift);
   const missing = shift.min_staff - shift.assigned_count;
   return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal shift-detail" role="dialog" aria-modal="true" aria-label={shift.care_unit_name}>
+    <div className="modal-overlay sheet-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={shift.care_unit_name}>
         <button className="icon-btn modal-close" onClick={onClose} aria-label="Fermer" autoFocus><Icon name="close"/></button>
-        <span className={`period-tag p-${period}`}><Icon name={PERIODS[period].icon} size={16}/>{shift.shift_type_name}</span>
+        <span className={`period-tag edge-${period}`}><Icon name={PERIODS[period].icon} size={16}/>{shift.shift_type_name}</span>
         <div className="modal-title">{shift.care_unit_name}</div>
         <p className="page-sub">{shift.service_name} · {dayLabel(wallDate(shift.start_datetime))}, de {hour(shift.start_datetime)} à {hour(shift.end_datetime)}</p>
         <p style={{margin:'14px 0'}}>
@@ -33,11 +34,11 @@ function ShiftDetail({ shift, onClose, onRemove }) {
         {shift.required_certifications?.length > 0 && (
           <p style={{marginBottom:14}}>Certifications exigées : {shift.required_certifications.map(c => c.certification_name).join(', ')}</p>
         )}
-        <div className="form-label">Équipe</div>
+        <h2>Équipe</h2>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         {!team && !error && <div className="skeleton" style={{height:60}}/>}
         {team?.length === 0 && <p className="empty">Personne n'est encore affecté.</p>}
-        <ul className="team">{team?.map(a => <li key={a.id}>{a.staff_name}</li>)}</ul>
+        <ul className="team">{team?.map(a => <li key={a.id}><Person name={a.staff_name}/></li>)}</ul>
         {onRemove && (
           <div className="form-actions"><button className="btn btn-danger" onClick={() => onRemove(shift.id)}>Supprimer la garde</button></div>
         )}
@@ -53,8 +54,8 @@ function Chip({ shift, mine, onOpen }) {
     <button className={`chip edge-${period} ${missing ? 'missing' : ''} ${mine ? 'mine' : ''}`} onClick={() => onOpen(shift)}
       aria-label={`${shift.care_unit_name}, ${shift.shift_type_name}, ${shift.assigned_count} sur ${shift.min_staff}${mine ? ', ma garde' : ''}`}>
       <Icon name={PERIODS[period].icon} size={15}/>
-      <span className="chip-hour">{hour(shift.start_datetime)}</span>
-      <span className="chip-count">{missing && <Icon name="alert" size={13}/>}{shift.assigned_count}/{shift.min_staff}</span>
+      <span className="chip-hour">{hour(shift.start_datetime)}<em> – {hour(shift.end_datetime)}</em></span>
+      <span className="chip-count">{shift.assigned_count}/{shift.min_staff}</span>
     </button>
   );
 }
