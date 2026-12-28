@@ -81,4 +81,5 @@ export const refApi = {
   certifs:      () => api.get('/certifications/'),
   addCertif:    (name) => api.post('/certifications/', { name }),
   dashboard:    () => api.get('/dashboard/'),
+  report:       (days) => api.get('/report/', { params: { days } }),
 };

@@ -572,6 +572,24 @@ class DashboardTests(PlanningTestCase):
             self.assertEqual([r[key] for r in rows], [nurse.id])
             self.assertGreater(client.get(url).json()['count'], 1)
 
+    def test_report_details_and_access(self):
+        StaffServiceAssignment.objects.create(staff=self.a, service=self.unit.service, start_date=date(2020, 1, 1))
+        StaffRole.objects.create(staff=self.a, role=Role.objects.create(name='IDE'))
+        cert = Certification.objects.create(name='RCP')
+        StaffCertification.objects.create(staff=self.a, certification=cert, obtained_date=date(2020, 1, 1),
+                                          expiration_date=date.today() + timedelta(days=30))
+        Absence.objects.create(staff=self.a, absence_type=AbsenceType.objects.create(name='Maladie'),
+                               start_date=date.today(), expected_end_date=date.today() + timedelta(days=2))
+        data = self.client.get('/api/report/').json()
+        self.assertEqual([(s['id'], s['assigned'], s['hours']) for s in data['shifts']][:2],
+                         [(self.covered.id, 1, 24), (self.empty.id, 0, 8)])
+        self.assertEqual((len(data['shifts']), len(self.client.get('/api/report/?days=28').json()['shifts'])), (3, 4))
+        self.assertEqual([(a['service'], a['type']) for a in data['absences']], [('Urgences', 'Maladie')])
+        self.assertEqual(data['roles'], [{'service': 'Urgences', 'role': 'IDE', 'count': 1}])
+        self.assertEqual(data['certifications'], [{'service': 'Urgences', 'state': 'soon', 'count': 1}])
+        _, soignant = self.dashboard_of('soignant', self.a)
+        self.assertEqual(soignant.get('/api/report/').status_code, 403)
+
     def test_cadre_without_service_sees_the_hospital(self):
         self.assertEqual(self.dashboard_of('cadre', None)[0]['scope'], 'hospital')
 

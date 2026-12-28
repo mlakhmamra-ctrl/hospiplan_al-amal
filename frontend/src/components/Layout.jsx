@@ -80,8 +80,11 @@ export default function Layout({ children }) {
         ) : (
           <details className="hp-user">
             <summary><Person name={name} sub={ROLE_LABEL[user.role]}/><Icon name="more" size={18}/></summary>
-            <button onClick={() => { closeMenu(); setChangingPassword(true); }}>Changer le mot de passe</button>
-            <button onClick={logout}>Se déconnecter</button>
+            <div className="hp-user-menu">
+              <p><b>{name}</b><small>{ROLE_LABEL[user.role]}</small></p>
+              <button onClick={() => { closeMenu(); setChangingPassword(true); }}>Changer le mot de passe</button>
+              <button onClick={logout}>Se déconnecter</button>
+            </div>
           </details>
         )}
       </aside>
@@ -90,7 +93,7 @@ export default function Layout({ children }) {
       {searching && <CommandPalette pages={items} withStaff={isManager} onClose={() => setSearching(false)}/>}
       <div className="hp-body">
         <header className="hp-top">
-          <span className="hp-top-logo"><Logo size={28}/><b>HospiPlan</b></span>
+          <span className="hp-top-logo"><Logo size={28}/><b>HospiPlan</b><small>Hôpital Al Amal</small></span>
           <button className="search-btn" onClick={() => setSearching(true)}>
             <Icon name="search" size={18}/><span>Rechercher…</span><kbd>Ctrl K</kbd>
           </button>

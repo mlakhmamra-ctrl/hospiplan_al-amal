@@ -78,9 +78,25 @@ const dashboard = () => {
     certifications_soon: staffCertifications.filter(c => c.expiration_date > iso(0) && c.expiration_date <= iso(60)).length,
   };
 };
+const report = (days) => {
+  const iso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+  const active = staff.filter(s => s.is_active), serviceOf = (id) => staff.find(s => s.id === id)?.service || null;
+  const tally = (rows, key) => Object.values(rows.reduce((all, r) => { const k = JSON.stringify(key(r)); (all[k] ??= { ...key(r), count: 0 }).count += 1; return all; }, {}));
+  const state = (end) => (!end || end > iso(60) ? 'valid' : end > iso(0) ? 'soon' : 'expired');
+  return {
+    scope: 'hospital', today: iso(0), days, services: services.map(s => s.name),
+    shifts: shifts.filter(s => s.start_datetime.slice(0, 10) >= iso(0) && s.start_datetime.slice(0, 10) < iso(days))
+      .map(s => ({ id: s.id, service: s.service_name, unit: s.care_unit_name, is_night: s.is_night, start: s.start_datetime, hours: 12, assigned: s.assigned_count, min: s.min_staff })),
+    absences: absences.map(a => ({ id: a.id, staff: a.staff, name: a.staff_name, service: serviceOf(a.staff), type: a.absence_type_name, start: a.start_date, end: a.actual_end_date || a.expected_end_date })).filter(a => a.end >= iso(0) && a.start < iso(days)),
+    staff: tally(active, s => ({ service: s.service })),
+    roles: tally(active.flatMap(s => s.roles.map(role => ({ service: s.service, role }))), r => ({ service: r.service, role: r.role })),
+    certifications: tally(staffCertifications, c => ({ service: serviceOf(c.staff), state: state(c.expiration_date) })),
+  };
+};
 const pathOf = url => (url || '').replace(/^.*\/api/, '').split('?')[0];
-const dataFor = path => {
+const dataFor = (path, params) => {
   if (path.startsWith('/auth/me')) return { user: { username: 'Démo', role: 'admin', staff: null, staff_name: null } };
+  if (path.startsWith('/report')) return report(params?.days || 7);
   if (path.startsWith('/dashboard')) return dashboard();
   if (path.startsWith('/staff-certifications')) return staffCertifications;
   if (path.startsWith('/staff')) return staff;
@@ -103,6 +119,6 @@ export async function demoAdapter(config) {
   else if (method === 'post') { const list = listFor(path); response = withNames(path, { ...data, id: Date.now() }); if (list) { list.push(response); } }
   else if (method === 'delete') { const list = listFor(path) || []; const id = Number(path.match(/\/(\d+)\/?$/)?.[1]); const index = list.findIndex(x => x.id === id); if (index >= 0) list.splice(index, 1); response = null; }
   else if (method === 'patch') { const list = listFor(path) || []; const item = list.find(x => x.id === Number(path.match(/\/(\d+)\/?$/)?.[1])); response = Object.assign(item || {}, data); }
-  else response = structuredClone(dataFor(path));   // copie : React ignore un tableau modifié sur place
+  else response = structuredClone(dataFor(path, config.params));   // copie : React ignore un tableau modifié sur place
   return { data: response, status: 200, statusText: 'OK', headers: {}, config };
 }

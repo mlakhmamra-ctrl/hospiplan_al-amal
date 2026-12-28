@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from django.core.exceptions import ValidationError
 from django.db import connection
@@ -10,7 +11,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from .models import (
-    Staff, Role, ContractType, Contract,
+    Staff, Role, StaffRole, ContractType, Contract,
     Certification, StaffCertification,
     Service, CareUnit, StaffServiceAssignment,
     ShiftType, Shift, ShiftAssignment,
@@ -360,7 +361,7 @@ def _personal_dashboard(user, today):
         'week_shifts': week,
         'week_hours':  round(sum((s['end'] - s['start']).total_seconds() for s in week) / 3600, 1),
         'my_shifts':   upcoming[:5],
-        'month_count': len(upcoming),
+        'month_shifts': [s for s in mine if s['start'].date() >= duty_day],
         'team':        [str(s) for s in team],
         'absences':    [{
             'id': a.id, 'type': a.absence_type.name, 'start': a.start_date,
@@ -371,6 +372,75 @@ def _personal_dashboard(user, today):
     }
 
 
+def _scope(user):
+    """Services et soignants actifs visibles : tout l'hôpital, ou les services du cadre."""
+    services = Service.objects.order_by('-criticality_level', 'name')
+    managed = [s.id for s in managed_services(user)]
+    if managed:
+        return services.filter(pk__in=managed), _team(managed), True
+    return services, Staff.objects.filter(is_active=True), False
+
+
+@api_view(['GET'])
+def report(request):
+    """
+    Données détaillées du rapport : le navigateur les regroupe et les filtre
+    lui-même, pour qu'un clic sur un graphique mette à jour tous les autres.
+    """
+    days = {'28': 28, '84': 84}.get(request.query_params.get('days'), 7)
+    today = timezone.localdate()
+    last_day = today + timedelta(days=days - 1)
+    services, staff, managed = _scope(request.user)
+    names = {s.id: s.name for s in services}
+    # Service actuel de chaque soignant
+    service_of = {
+        a.staff_id: names[a.service_id]
+        for a in StaffServiceAssignment.objects.filter(
+            Q(end_date__isnull=True) | Q(end_date__gte=today),
+            service__in=list(names), start_date__lte=today).order_by('start_date', 'id')
+    }
+    members = set(staff.values_list('id', flat=True))
+
+    shifts = [{
+        'id': s.id, 'service': s.care_unit.service.name, 'unit': s.care_unit.name,
+        'is_night': s.shift_type.night_shift, 'start': _wall_clock(s.start_datetime),
+        'hours': (s.end_datetime - s.start_datetime).total_seconds() / 3600,
+        'assigned': s.assigned, 'min': s.min_staff,
+    } for s in Shift.objects.filter(
+        care_unit__service__in=list(names), **on_days('start_datetime', today, last_day),
+    ).annotate(assigned=Count('assignments')).select_related(
+        'care_unit__service', 'shift_type').order_by('start_datetime', 'id')]
+
+    absences = [{
+        'id': a.id, 'staff': a.staff_id, 'name': str(a.staff), 'service': service_of.get(a.staff_id),
+        'type': a.absence_type.name, 'start': a.start_date, 'end': a.actual_end_date or a.expected_end_date,
+    } for a in Absence.objects.filter(start_date__lte=last_day).filter(
+        Q(actual_end_date__gte=today) | Q(actual_end_date__isnull=True, expected_end_date__gte=today)
+    ).select_related('staff', 'absence_type').order_by('start_date', 'id') if a.staff_id in members]
+
+    roles, certifications = Counter(), Counter()
+    for staff_id, role in StaffRole.objects.values_list('staff_id', 'role__name'):
+        if staff_id in members:
+            roles[service_of.get(staff_id), role] += 1
+    for staff_id, end in StaffCertification.objects.values_list('staff_id', 'expiration_date'):
+        if staff_id in members:
+            state = 'valid' if end is None or end > today + timedelta(days=60) else 'soon' if end > today else 'expired'
+            certifications[service_of.get(staff_id), state] += 1
+    headcount = Counter(service_of.get(i) for i in members)
+
+    return Response({
+        'scope': 'service' if managed else 'hospital',
+        'today': today, 'days': days, 'services': list(names.values()),
+        'shifts': shifts, 'absences': absences,
+        'staff': [{'service': s, 'count': n} for s, n in headcount.items()],
+        'roles': [{'service': s, 'role': r, 'count': n} for (s, r), n in roles.items()],
+        'certifications': [{'service': s, 'state': c, 'count': n} for (s, c), n in certifications.items()],
+    })
+
+
+report.cls.read_roles = MANAGERS
+
+
 @api_view(['GET'])
 def dashboard(request):
     """Tout l'hôpital pour l'administrateur, ses services pour un cadre, ses gardes pour un soignant."""
@@ -379,12 +449,7 @@ def dashboard(request):
         return Response(_personal_dashboard(request.user, today))
 
     last_day = today + timedelta(days=6)
-    services = Service.objects.order_by('-criticality_level', 'name')
-    staff = Staff.objects.filter(is_active=True)
-    managed = [s.id for s in managed_services(request.user)]
-    if managed:
-        services = services.filter(pk__in=managed)
-        staff = _team(managed)
+    services, staff, managed = _scope(request.user)
 
     absences = Absence.objects.filter(staff__in=staff, start_date__lte=today).filter(
         Q(actual_end_date__gte=today) |
