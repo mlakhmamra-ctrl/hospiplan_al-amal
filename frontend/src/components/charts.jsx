@@ -1,17 +1,14 @@
-import { useState } from 'react';
 import { number } from '../lib/report';
 
-/** Info-bulle qui suit le pointeur. */
-function useTip() {
-  const [tip, setTip] = useState(null);
-  const bind = (text) => ({
-    onPointerMove: (e) => setTip({ text, x: Math.min(e.clientX, window.innerWidth - 200), y: e.clientY }),
-    onPointerLeave: () => setTip(null),
-  });
-  return [bind, tip && <div className="tip" style={{ left: tip.x + 14, top: tip.y + 14 }}>{tip.text}</div>];
-}
-
 const dimmed = (selected, key) => (selected != null && selected !== key ? 'dim' : '');
+
+/** Élément cliquable s'il sert de filtre, simple bloc sinon. */
+function Choice({ id, selected, onSelect, className, children, ...rest }) {
+  const name = `${className} ${dimmed(selected, id)}`;
+  return onSelect
+    ? <button className={name} aria-pressed={selected === id} onClick={() => onSelect(id)} {...rest}>{children}</button>
+    : <div className={name} {...rest}>{children}</div>;
+}
 
 export function Tile({ title, note, className = '', children }) {
   return (
@@ -26,50 +23,48 @@ export function Legend({ items }) {
   return <ul className="legend">{items.map(([label, color]) => <li key={label}><i className="swatch" style={{ background: color }}/>{label}</li>)}</ul>;
 }
 
-/** Colonnes empilées : rows = [{ key, label, title, parts: [{ value, color, name }], note }]. */
-export function Columns({ rows, selected, onSelect, scale }) {
-  const [bind, tip] = useTip();
-  const totals = rows.map(r => r.parts.reduce((n, p) => n + p.value, 0));
-  const max = scale || Math.max(...totals, 1);
-  const Mark = onSelect ? 'button' : 'div';
+/** Mini-calendrier : rows = [{ key, label, title, value, note, alert }], une case par jour ou par semaine. */
+export function DayCards({ rows, byWeek, selected, onSelect }) {
   return (
-    <div className="cols" style={{ '--n': rows.length }}>
+    <div className={`days ${byWeek ? 'days-week' : ''}`}>
       {rows.map(r => (
-        <Mark key={r.key} className={`col ${dimmed(selected, r.key)}`} aria-pressed={onSelect ? selected === r.key : undefined}
-          aria-label={`${r.title} : ${r.parts.map(p => `${number(p.value)} ${p.name}`).join(', ')}`}
-          onClick={onSelect && (() => onSelect(r.key))}
-          {...bind(<><b>{r.title}</b>{r.parts.map(p => <span key={p.name}>{number(p.value)} {p.name}</span>)}</>)}>
-          <span className="col-note">{r.note}</span>
-          <span className="col-bar">
-            {r.parts.filter(p => p.value > 0).map(p => <i key={p.name} style={{ height: `${p.value / max * 100}%`, background: p.color }}/>)}
-          </span>
-          <span className="col-label">{r.label}</span>
-        </Mark>
+        <Choice key={r.key} id={r.key} selected={selected} onSelect={onSelect} className={`day ${r.alert ? 'day-alert' : ''}`} title={r.title}>
+          <span className="day-label">{r.label}</span><b>{r.value}</b><small>{r.note}</small>
+        </Choice>
       ))}
-      {tip}
     </div>
   );
 }
 
-/** Barres horizontales triées : rows = [{ key, label, value, missing, title }]. */
-export function Bars({ rows, selected, onSelect, empty = 'Aucune donnée sur cette période.' }) {
-  const [bind, tip] = useTip();
-  const max = Math.max(...rows.map(r => r.value), 1);
-  const Row = onSelect ? 'button' : 'div';
+/** Un cercle par service : rows = [{ key, label, value, missing, title }]. */
+export function Rings({ rows, selected, onSelect }) {
+  if (rows.length === 0) return <p className="empty">Aucune garde sur cette période.</p>;
+  return (
+    <div className="rings">
+      {rows.map(r => {
+        const covered = Math.floor((r.value - r.missing) / r.value * 100);
+        return (
+          <Choice key={r.key} id={r.key} selected={selected} onSelect={onSelect} className="ring" title={r.title}>
+            <svg viewBox="0 0 80 80" aria-hidden="true">
+              <circle cx="40" cy="40" r="34" pathLength="100" className="ring-missing"/>
+              <circle cx="40" cy="40" r="34" pathLength="100" className="ring-covered" strokeDasharray={`${covered} 100`} transform="rotate(-90 40 40)"/>
+              <text x="40" y="46">{covered} %</text>
+            </svg>
+            <span className="ring-label">{r.label}</span>
+            <small className={r.missing ? 'lack' : ''}>{r.missing ? `${number(r.missing)} à couvrir` : 'Complet'}</small>
+          </Choice>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Liste triée : rows = [{ key, label, value }]. */
+export function Counts({ rows, selected, onSelect, empty }) {
   if (rows.length === 0) return <p className="empty">{empty}</p>;
   return (
-    <ul className="bars">
-      {rows.map(r => (
-        <li key={r.key}>
-          <Row className={dimmed(selected, r.key)} aria-pressed={onSelect ? selected === r.key : undefined}
-            onClick={onSelect && (() => onSelect(r.key))} {...bind(r.title || `${r.label} : ${number(r.value)}`)}>
-            <span className="bar-label">{r.label}</span>
-            <span className="bar-track">{r.value > (r.missing || 0) && <i style={{ width: `${(r.value - (r.missing || 0)) / max * 100}%` }}/>}
-              {r.missing > 0 && <i className="missing" style={{ width: `${r.missing / max * 100}%` }}/>}<b>{number(r.value)}</b></span>
-          </Row>
-        </li>
-      ))}
-      {tip}
+    <ul className="plain counts">
+      {rows.map(r => <li key={r.key}><Choice id={r.key} selected={selected} onSelect={onSelect} className="count"><span>{r.label}</span><b>{number(r.value)}</b></Choice></li>)}
     </ul>
   );
 }

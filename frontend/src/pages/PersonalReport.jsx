@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Band, Kpi } from '../components/Band';
-import { Columns, Legend, Tile } from '../components/charts';
+import { DayCards, Legend, Tile } from '../components/charts';
 import Icon from '../components/Icon';
 import Person from '../components/Person';
 import Timeline from '../components/Timeline';
@@ -21,8 +21,7 @@ export default function PersonalReport({ data }) {
   const onDuty = next && wallDate(next.start) <= new Date();
   const month = data.month_shifts;
   const weeks = [...groupBy(month, s => isoDay(mondayOf(parseDay(s.start.slice(0, 10)))))].map(([key, list]) => ({
-    key, label: short(key), title: `Semaine du ${short(key)}`, note: `${number(sum(list, hoursOf))} h`,
-    parts: [{ name: 'heures', value: sum(list, hoursOf), color: 'var(--accent)' }],
+    key, label: short(key), title: `Semaine du ${short(key)}`, value: `${number(sum(list, hoursOf))} h`, note: `${list.length} garde${list.length > 1 ? 's' : ''}`,
   }));
   const week = data.week.map(d => ({
     key: d, label: dayLabel(parseDay(d), { weekday: 'long' }), sub: dayLabel(parseDay(d), { day: 'numeric', month: 'long' }),
@@ -55,7 +54,7 @@ export default function PersonalReport({ data }) {
           <ul className="plain crew-list">{data.team.map((n, i) => <li key={i}><Person name={n}/></li>)}</ul>
           {data.team.length === 0 && <p className="empty">Personne d'autre pour le moment.</p>}
         </Tile>
-        <Tile title="Mes heures par semaine" className="w7"><Columns rows={weeks}/>{weeks.length === 0 && <p className="empty">Aucune garde prévue.</p>}</Tile>
+        <Tile title="Mes heures par semaine" className="w7"><DayCards rows={weeks} byWeek/>{weeks.length === 0 && <p className="empty">Aucune garde prévue.</p>}</Tile>
         <Tile title="Mon dossier" className="w5">
           <ul className="plain">
             {todo.map(([n, text, to, icon]) => <li key={to}><Link className="task" to={to}><Icon name={icon}/><span><b>{n}</b> {text}</span></Link></li>)}

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { refApi } from '../api/endpoints';
 import { Band, Kpi } from '../components/Band';
-import { Bars, Columns, Legend, Tile } from '../components/charts';
+import { Counts, DayCards, Legend, Rings, Tile } from '../components/charts';
 import Icon from '../components/Icon';
 import Person from '../components/Person';
 import Timeline from '../components/Timeline';
@@ -12,7 +12,7 @@ import { applyFilters, bucketsOf, groupBy, isShort, number, prepare, sum } from 
 
 const PAGES = [['', "Vue d'ensemble"], ['jour', 'Journée de garde'], ['equipe', 'Équipe']];
 const DAYS = [[7, '7 jours'], [28, '4 semaines'], [84, '12 semaines']];
-const COVERED = 'var(--accent)', MISSING = 'var(--bad)';
+const MISSING = 'var(--bad)';
 const short = (iso) => dayLabel(parseDay(iso), { day: 'numeric', month: 'short' });
 const long = (iso) => dayLabel(parseDay(iso), { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -30,14 +30,14 @@ function Overview({ report, filters, toggle }) {
 
   const bucketTitle = (b) => (buckets.byWeek ? `Semaine du ${short(b.key)}` : long(b.key));
   const byBucket = groupBy(applyFilters(all, filters, 'bucket'), s => s.bucket);
-  const columns = buckets.list.map(b => {
+  const days = buckets.list.map(b => {
     const list = byBucket.get(b.key) || [];
     const n = list.filter(isShort).length;
     const d = parseDay(b.key);
     return {
-      key: b.key, title: bucketTitle(b), note: n || '',
-      label: buckets.byWeek ? short(b.key) : report.days <= 7 ? `${dayLabel(d, { weekday: 'short' })} ${d.getDate()}` : d.getDate(),
-      parts: [{ name: 'à couvrir', value: n, color: MISSING }, { name: 'couvertes', value: list.length - n, color: COVERED }],
+      key: b.key, title: `${bucketTitle(b)} : ${list.length} gardes, dont ${n} à couvrir`, value: number(list.length), alert: n > 0,
+      label: buckets.byWeek ? short(b.key) : `${dayLabel(d, { weekday: 'short' })} ${d.getDate()}`,
+      note: n ? `${n} à couvrir` : list.length ? 'Complet' : 'Aucune',
     };
   });
   const places = [...groupBy(applyFilters(all, filters, place), s => s[place])].map(([key, list]) => {
@@ -54,12 +54,11 @@ function Overview({ report, filters, toggle }) {
         <Kpi label="Soignants absents" value={number(absent)}/>
       </div>
       <div className="tiles">
-        <Tile title={buckets.byWeek ? 'Gardes par semaine' : 'Gardes par jour'} className="w7"
-          note={<Legend items={[['Couvertes', COVERED], ['À couvrir', MISSING]]}/>}>
-          <Columns rows={columns} selected={filters.bucket} onSelect={(k) => toggle('bucket', k)}/>
+        <Tile title={buckets.byWeek ? 'Gardes par semaine' : 'Gardes par jour'} className="w12">
+          <DayCards rows={days} byWeek={buckets.byWeek} selected={filters.bucket} onSelect={(k) => toggle('bucket', k)}/>
         </Tile>
-        <Tile title={place === 'unit' ? 'Gardes par unité' : 'Gardes par service'} className="w5">
-          <Bars rows={places} selected={filters[place]} onSelect={(k) => toggle(place, k)}/>
+        <Tile title={place === 'unit' ? 'Couverture par unité' : 'Couverture par service'} className="w12">
+          <Rings rows={places} selected={filters[place]} onSelect={(k) => toggle(place, k)}/>
         </Tile>
         <Tile title="Gardes à couvrir" className="w12" note={missing.length > 0 && `${number(missing.length)} au total`}>
           {missing.length === 0 ? <p className="empty">Toutes les gardes de cette sélection sont couvertes.</p> : (
@@ -104,10 +103,10 @@ function Team({ report, filters, toggle }) {
       </div>
       <div className="tiles">
         <Tile title="Soignants par service" className="w4">
-          <Bars rows={tally(report.staff, 'service')} selected={filters.service} onSelect={(k) => toggle('service', k)}/>
+          <Counts rows={tally(report.staff, 'service')} selected={filters.service} onSelect={(k) => toggle('service', k)}/>
         </Tile>
-        <Tile title="Soignants par rôle" className="w4"><Bars rows={tally(own(report.roles), 'role')}/></Tile>
-        <Tile title="Absences par motif" className="w4"><Bars rows={tally(absences, 'type')} empty="Aucune absence sur cette période."/></Tile>
+        <Tile title="Soignants par rôle" className="w4"><Counts rows={tally(own(report.roles), 'role')}/></Tile>
+        <Tile title="Absences par motif" className="w4"><Counts rows={tally(absences, 'type')} empty="Aucune absence sur cette période."/></Tile>
         <Tile title="Absences de la période" className="w12" note={`${absences.length} au total`}>
           <div className="table-scroll">
             <table className="report-table">
