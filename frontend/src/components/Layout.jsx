@@ -1,17 +1,29 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
+import { authApi } from '../api/endpoints';
+import { isDemo, ROLE_LABEL, useAuth } from '../hooks/useAuth';
 import './Layout.css';
 
 const NAV = [
   { to: '/',            icon: '⬡', label: 'Tableau de bord' },
-  { to: '/soignants',   icon: '◈', label: 'Soignants' },
+  { to: '/soignants',   icon: '◈', label: 'Soignants', access: 'manager' },
   { to: '/certifications', icon: '★', label: 'Certifications' },
   { to: '/gardes',      icon: '◷', label: 'Gardes' },
   { to: '/affectations',icon: '⊕', label: 'Affectations' },
   { to: '/absences',    icon: '◌', label: 'Absences' },
-  { to: '/planning',    icon: '🧬', label: 'Auto-planning' },
+  { to: '/planning',    icon: '🧬', label: 'Auto-planning', access: 'manager' },
+  ...(isDemo ? [] : [{ to: '/comptes', icon: '⚙', label: 'Comptes', access: 'admin' }]),
 ];
 
 export default function Layout({ children }) {
+  const { user, setUser, isAdmin, isManager } = useAuth();
+  const items = NAV.filter(({ access }) =>
+    !access || (access === 'manager' ? isManager : isAdmin));
+
+  const logout = async () => {
+    try { await authApi.logout(); setUser(null); }
+    catch (e) { alert(`Déconnexion impossible : ${e.message}`); }
+  };
+
   return (
     <div className="hp-shell">
       <aside className="hp-sidebar">
@@ -23,7 +35,7 @@ export default function Layout({ children }) {
           </div>
         </div>
         <nav className="hp-nav">
-          {NAV.map(({ to, icon, label }) => (
+          {items.map(({ to, icon, label }) => (
             <NavLink key={to} to={to} end={to==='/'} className={({isActive}) =>
               'hp-nav-item' + (isActive ? ' active' : '')
             }>
@@ -32,7 +44,11 @@ export default function Layout({ children }) {
             </NavLink>
           ))}
         </nav>
-        <div className="hp-sidebar-footer">Phase 2 · Django + React</div>
+        <div className="hp-sidebar-footer">
+          <div style={{color:'var(--text-bright)',fontSize:13}}>{user.staff_name || user.username}</div>
+          <div>{ROLE_LABEL[user.role]}</div>
+          {!isDemo && <button className="hp-logout" onClick={logout}>Se déconnecter</button>}
+        </div>
       </aside>
       <main className="hp-main">
         {children}

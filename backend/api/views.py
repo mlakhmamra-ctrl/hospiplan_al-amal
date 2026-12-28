@@ -4,6 +4,7 @@ from django.db import connection
 from django.db.models import Count, Q, F
 from rest_framework import generics, status
 from rest_framework.decorators import api_view
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from .models import (
@@ -24,9 +25,12 @@ from .serializers import (
     RuleSerializer,
 )
 from .constraints import check_all_hard_constraints
+from .permissions import MANAGERS, visible_to
 
 
 class StaffListCreate(generics.ListCreateAPIView):
+    read_roles = MANAGERS
+
     def get_queryset(self):
         qs = Staff.objects.all()
         is_active = self.request.query_params.get('is_active')
@@ -51,6 +55,7 @@ class StaffListCreate(generics.ListCreateAPIView):
 
 
 class StaffRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
+    read_roles = MANAGERS
     queryset = Staff.objects.all()
 
     def get_serializer_class(self):
@@ -60,6 +65,8 @@ class StaffRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
 
 
 class ShiftListCreate(generics.ListCreateAPIView):
+    write_roles = MANAGERS
+
     def get_queryset(self):
         qs = Shift.objects.select_related('care_unit__service', 'shift_type')
         service = self.request.query_params.get('service')
@@ -84,6 +91,8 @@ class ShiftListCreate(generics.ListCreateAPIView):
 
 
 class ShiftRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
+    write_roles = MANAGERS
+
     queryset = Shift.objects.select_related('care_unit__service', 'shift_type')
 
     def get_serializer_class(self):
@@ -91,6 +100,8 @@ class ShiftRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
 
 
 class ShiftAssignmentListCreate(generics.ListCreateAPIView):
+    write_roles = MANAGERS
+
     def get_queryset(self):
         qs = ShiftAssignment.objects.select_related(
             'staff', 'shift__care_unit__service', 'shift__shift_type'
@@ -123,6 +134,8 @@ class ShiftAssignmentListCreate(generics.ListCreateAPIView):
 
 
 class ShiftAssignmentDestroy(generics.DestroyAPIView):
+    write_roles = MANAGERS
+
     queryset = ShiftAssignment.objects.all()
 
     def destroy(self, request, *args, **kwargs):
@@ -146,18 +159,23 @@ class ShiftAssignmentDestroy(generics.DestroyAPIView):
 
 
 class AbsenceListCreate(generics.ListCreateAPIView):
+    write_roles = MANAGERS
+
     serializer_class = AbsenceSerializer
 
     def get_queryset(self):
-        qs = Absence.objects.select_related('staff', 'absence_type')
+        qs = visible_to(self.request.user, Absence.objects.select_related('staff', 'absence_type'))
         if staff_id := self.request.query_params.get('staff'):
             qs = qs.filter(staff_id=staff_id)
         return qs
 
 
 class AbsenceRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Absence.objects.select_related('staff', 'absence_type')
+    write_roles = MANAGERS
     serializer_class = AbsenceSerializer
+
+    def get_queryset(self):
+        return visible_to(self.request.user, Absence.objects.select_related('staff', 'absence_type'))
 
 
 class RoleList(generics.ListAPIView):
@@ -168,8 +186,9 @@ class ContractTypeList(generics.ListAPIView):
     queryset = ContractType.objects.all()
     serializer_class = ContractTypeSerializer
 
-class CertificationList(generics.ListAPIView):
-    queryset = Certification.objects.all()
+class CertificationList(generics.ListCreateAPIView):
+    write_roles = MANAGERS
+    queryset = Certification.objects.order_by('name')
     serializer_class = CertificationSerializer
 
 class ServiceList(generics.ListAPIView):
@@ -276,19 +295,52 @@ class StaffCertificationWriteSerializer(ModelSerializer):
         model = StaffCertification
         fields = ['id', 'staff', 'certification', 'obtained_date', 'expiration_date']
 
+    def validate(self, attrs):
+        def value(name):
+            return attrs.get(name, getattr(self.instance, name, None))
+
+        if value('expiration_date') and value('expiration_date') <= value('obtained_date'):
+            raise SerializerError({'expiration_date': "L'expiration doit être postérieure à l'obtention."})
+        others = StaffCertification.objects.filter(
+            staff=value('staff'), certification=value('certification'))
+        if not self.instance and others.exists():
+            raise SerializerError({'detail': 'Ce soignant a déjà cette certification : renouvelez-la.'})
+        return attrs
+
+
+class CertificationPagination(PageNumberPagination):
+    page_size_query_param = 'page_size'
+    max_page_size = 10000
+
 class StaffCertificationListCreate(generics.ListCreateAPIView):
+    write_roles = MANAGERS
+    pagination_class = CertificationPagination
+
     def get_queryset(self):
-        return StaffCertification.objects.select_related('staff', 'certification')
+        return visible_to(
+            self.request.user, StaffCertification.objects.select_related('staff', 'certification')
+        ).order_by('staff__last_name', 'staff__first_name', 'certification__name', 'id')
     
     def get_serializer_class(self):
         if self.request.method == 'POST':
             return StaffCertificationWriteSerializer
         return StaffCertificationSerializer
 
+
+class StaffCertificationUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
+    write_roles = MANAGERS
+    serializer_class = StaffCertificationWriteSerializer
+
+    def get_queryset(self):
+        return visible_to(self.request.user, StaffCertification.objects.all())
+
+
 from .engine_ga import HospiGA, save_planning
 from rest_framework.views import APIView
 
 class PlanningGenerateView(APIView):
+    write_roles = MANAGERS
+
     def post(self, request):
         start_date_str = request.data.get('start_date')
         end_date_str   = request.data.get('end_date')
@@ -315,6 +367,8 @@ class PlanningGenerateView(APIView):
         })
 
 class PlanningSaveView(APIView):
+    write_roles = MANAGERS
+
     def post(self, request):
         assignments = request.data.get('assignments', [])
         if not isinstance(assignments, list) or not assignments:

@@ -44,6 +44,13 @@ python manage.py runserver
 | GET | `/api/roles/` | Rôles |
 | GET | `/api/rules/` | Règles légales |
 | GET | `/api/dashboard/` | KPIs tableau de bord |
+| GET/POST | `/api/staff-certifications/` | Certifications des soignants |
+| PATCH/DELETE | `/api/staff-certifications/<id>/` | Renouveler / retirer |
+| GET, POST | `/api/auth/me/`, `/api/auth/login/`, `/api/auth/logout/` | Session |
+| GET/POST/PATCH | `/api/accounts/` | Comptes (administrateur) |
+| GET | `/api/health/` | État du service (public) |
+
+Toutes les routes sauf `auth` et `health` exigent une connexion. Les droits par rôle sont définis dans `api/permissions.py`.
 
 ## Contraintes dures vérifiées à chaque POST /api/assignments/
 

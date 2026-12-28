@@ -53,6 +53,16 @@ body { font-family: 'DM Sans', 'Segoe UI', system-ui, sans-serif;
   border-top: 1px solid rgba(255,255,255,.06);
 }
 
+.hp-logout {
+  margin-top: 10px; padding: 6px 10px; width: 100%; cursor: pointer;
+  background: var(--navy-3); color: var(--text-bright);
+  border: 0; border-radius: var(--radius); font: inherit; font-size: 12px;
+}
+
+/* ── Connexion ───────────────────────── */
+.login-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.login-card  { width: 380px; max-width: 100%; padding: 32px; }
+
 /* ── Main ────────────────────────────── */
 .hp-main { flex: 1; padding: 32px 36px; overflow-x: hidden; }
 

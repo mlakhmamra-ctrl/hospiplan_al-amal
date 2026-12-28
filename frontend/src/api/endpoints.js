@@ -1,5 +1,24 @@
 import api from './client';
 
+export const authApi = {
+  me:     ()     => api.get('/auth/me/'),
+  login:  (data) => api.post('/auth/login/', data),
+  logout: ()     => api.post('/auth/logout/'),
+};
+
+export const accountsApi = {
+  list:   ()      => api.get('/accounts/'),
+  create: (data)  => api.post('/accounts/', data),
+  update: (id, d) => api.patch(`/accounts/${id}/`, d),
+};
+
+export const staffCertsApi = {
+  list:   ()      => api.get('/staff-certifications/', { params: { page_size: 10000 } }),
+  create: (data)  => api.post('/staff-certifications/', data),
+  update: (id, d) => api.patch(`/staff-certifications/${id}/`, d),
+  remove: (id)    => api.delete(`/staff-certifications/${id}/`),
+};
+
 export const staffApi = {
   list:   (params) => api.get('/staff/', { params }),
   get:    (id)     => api.get(`/staff/${id}/`),
@@ -35,6 +54,6 @@ export const refApi = {
   shiftTypes:   () => api.get('/shift-types/'),
   absenceTypes: () => api.get('/absence-types/'),
   certifs:      () => api.get('/certifications/'),
-  assign:       (data) => api.post('/staff-certifications/', data),
+  addCertif:    (name) => api.post('/certifications/', { name }),
   dashboard:    () => api.get('/dashboard/'),
 };

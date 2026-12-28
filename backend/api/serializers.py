@@ -6,7 +6,7 @@ from .models import (
     ShiftType, Shift, ShiftRequiredCertification, ShiftAssignment,
     AbsenceType, Absence, PatientLoad, StaffLoan, Rule,
 )
-from django.db import connection
+from django.db import connection, transaction
 
 
 # ─── Helpers ───────────────────────────────────────────────────
@@ -202,10 +202,34 @@ class ShiftListSerializer(serializers.ModelSerializer):
 
 
 class ShiftWriteSerializer(serializers.ModelSerializer):
+    required_certification_ids = serializers.PrimaryKeyRelatedField(
+        queryset=Certification.objects.all(), many=True, write_only=True, required=False)
+
     class Meta:
         model = Shift
         fields = ['care_unit', 'shift_type', 'start_datetime',
-                  'end_datetime', 'min_staff', 'max_staff']
+                  'end_datetime', 'min_staff', 'max_staff', 'required_certification_ids']
+
+    def _set_certifications(self, shift, certifications):
+        ShiftRequiredCertification.objects.filter(shift=shift).delete()
+        ShiftRequiredCertification.objects.bulk_create([
+            ShiftRequiredCertification(shift=shift, certification=c) for c in set(certifications)
+        ])
+
+    @transaction.atomic
+    def create(self, validated_data):
+        certifications = validated_data.pop('required_certification_ids', [])
+        shift = super().create(validated_data)
+        self._set_certifications(shift, certifications)
+        return shift
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        certifications = validated_data.pop('required_certification_ids', None)
+        shift = super().update(instance, validated_data)
+        if certifications is not None:
+            self._set_certifications(shift, certifications)
+        return shift
 
 
 # ─── ShiftAssignment ───────────────────────────────────────────

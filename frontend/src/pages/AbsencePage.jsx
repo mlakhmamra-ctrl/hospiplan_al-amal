@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/client';
+import { useAuth } from '../hooks/useAuth';
 
 const fmtDate = (d) => {
   if (!d) return '';
@@ -92,6 +93,7 @@ function AbsenceModal({ onClose, onSaved }) {
 }
 
 export default function AbsencePage() {
+  const { isManager } = useAuth();
   const [modal, setModal]         = useState(false);
   const [staffFilter, setStaff]   = useState('');
   const [items, setItems]         = useState([]);
@@ -146,7 +148,7 @@ export default function AbsencePage() {
         </span>
       </td>
       <td style={{textAlign:'right'}}>
-        <button className="btn btn-danger btn-sm" onClick={()=>remove(a.id)}>Suppr.</button>
+        {isManager && <button className="btn btn-danger btn-sm" onClick={()=>remove(a.id)}>Suppr.</button>}
       </td>
     </tr>
   );
@@ -163,7 +165,7 @@ export default function AbsencePage() {
             {filtered.length} au total
           </div>
         </div>
-        <button className="btn btn-primary" onClick={()=>setModal(true)}>+ Déclarer une absence</button>
+        {isManager && <button className="btn btn-primary" onClick={()=>setModal(true)}>+ Déclarer une absence</button>}
       </div>
 
       <div className="card" style={{marginBottom:16}}>

@@ -1,4 +1,5 @@
-import { BrowserRouter, HashRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Routes, Route } from 'react-router-dom';
+import AuthProvider from './components/AuthProvider';
 import Layout     from './components/Layout';
 import Dashboard  from './pages/Dashboard';
 import StaffPage  from './pages/StaffPage';
@@ -7,22 +8,33 @@ import AssignmentPage from './pages/AssignmentPage';
 import AbsencePage    from './pages/AbsencePage';
 import CertificationsPage from './pages/CertificationsPage';
 import PlanningPage from './pages/PlanningPage';
+import AccountsPage from './pages/AccountsPage';
+import { isDemo, useAuth } from './hooks/useAuth';
+
+function AppRoutes() {
+  const { isAdmin, isManager } = useAuth();
+  return (
+    <Routes>
+      <Route path="/"              element={<Dashboard />} />
+      <Route path="/certifications" element={<CertificationsPage />} />
+      <Route path="/gardes"        element={<ShiftsPage />} />
+      <Route path="/affectations"  element={<AssignmentPage />} />
+      <Route path="/absences"      element={<AbsencePage />} />
+      {isManager && <Route path="/soignants" element={<StaffPage />} />}
+      {isManager && <Route path="/planning"  element={<PlanningPage />} />}
+      {isAdmin && !isDemo && <Route path="/comptes" element={<AccountsPage />} />}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
 
 export default function App() {
-  const Router = import.meta.env.VITE_DEMO_MODE === 'true' ? HashRouter : BrowserRouter;
+  const Router = isDemo ? HashRouter : BrowserRouter;
   return (
     <Router>
-      <Layout>
-        <Routes>
-          <Route path="/"              element={<Dashboard />} />
-          <Route path="/soignants"     element={<StaffPage />} />
-          <Route path="/certifications" element={<CertificationsPage />} />
-          <Route path="/gardes"        element={<ShiftsPage />} />
-          <Route path="/affectations"  element={<AssignmentPage />} />
-          <Route path="/absences"      element={<AbsencePage />} />
-          <Route path="/planning"      element={<PlanningPage />} />
-        </Routes>
-      </Layout>
+      <AuthProvider>
+        <Layout><AppRoutes /></Layout>
+      </AuthProvider>
     </Router>
   );
 }

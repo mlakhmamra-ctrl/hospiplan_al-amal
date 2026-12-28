@@ -9,7 +9,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
-        changeOrigin: true,
+        changeOrigin: false,   // garde l'hôte d'origine, requis par la protection CSRF
         secure: false,
         configure: (proxy, _options) => {
           proxy.on('error', (err, _req, _res) => {

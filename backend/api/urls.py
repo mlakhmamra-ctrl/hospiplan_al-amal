@@ -1,7 +1,13 @@
 from django.urls import path
-from . import views
+from . import auth_views, views
 
 urlpatterns = [
+    path('health/',             auth_views.HealthView.as_view(),            name='health'),
+    path('auth/me/',            auth_views.MeView.as_view(),                name='auth-me'),
+    path('auth/login/',         auth_views.LoginView.as_view(),             name='auth-login'),
+    path('auth/logout/',        auth_views.LogoutView.as_view(),            name='auth-logout'),
+    path('accounts/',           auth_views.AccountListCreate.as_view(),     name='account-list'),
+    path('accounts/<int:pk>/',  auth_views.AccountUpdate.as_view(),         name='account-detail'),
     path('dashboard/',          views.dashboard,                            name='dashboard'),
     path('staff/',              views.StaffListCreate.as_view(),            name='staff-list'),
     path('staff/<int:pk>/',     views.StaffRetrieveUpdateDestroy.as_view(), name='staff-detail'),
@@ -23,6 +29,7 @@ urlpatterns = [
     path('staff-roles/',        views.StaffRoleCreate.as_view(),            name='staffrole-create'),
     path('contracts/',          views.ContractCreate.as_view(),             name='contract-create'),
     path('staff-certifications/',views.StaffCertificationListCreate.as_view(),name='staffcert-list'),
+    path('staff-certifications/<int:pk>/',views.StaffCertificationUpdateDestroy.as_view(),name='staffcert-detail'),
     path('service-assignments/',views.ServiceAssignmentCreate.as_view(),    name='serviceassignment-create'),
     path('plannings/generate/', views.PlanningGenerateView.as_view(),       name='planning-generate'),
     path('plannings/save/',     views.PlanningSaveView.as_view(),           name='planning-save'),

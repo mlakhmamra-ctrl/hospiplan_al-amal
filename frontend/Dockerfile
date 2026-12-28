@@ -31,7 +31,8 @@ RUN printf 'server {\n\
     }\n\
     location /api/ {\n\
         proxy_pass http://backend:8000/api/;\n\
-        proxy_set_header Host backend;\n\
+        proxy_set_header Host $http_host;\n\
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n\
         proxy_set_header X-Forwarded-Proto $scheme;\n\
     }\n\
 }' > /etc/nginx/conf.d/default.conf

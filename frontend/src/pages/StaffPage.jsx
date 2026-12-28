@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/client';
+import { useAuth } from '../hooks/useAuth';
 
 const ROLE_COLOR = {
   'Medecin':'badge-teal','IDE':'badge-navy','Aide-Soignant':'badge-amber',
@@ -179,6 +180,7 @@ function StaffModal({ staff, onClose, onSaved }) {
 }
 
 export default function StaffPage() {
+  const { isAdmin } = useAuth();
   const [filter, setFilter]   = useState('');
   const [modal, setModal]     = useState(null);
   const [items, setItems]     = useState([]);
@@ -223,7 +225,7 @@ export default function StaffPage() {
           <div className="page-title">Soignants</div>
           <div className="page-sub">{filtered.length} soignants trouvés</div>
         </div>
-        <button className="btn btn-primary" onClick={() => setModal('new')}>+ Nouveau soignant</button>
+        {isAdmin && <button className="btn btn-primary" onClick={() => setModal('new')}>+ Nouveau soignant</button>}
       </div>
 
       <div className="card" style={{marginBottom:16}}>
@@ -276,9 +278,13 @@ export default function StaffPage() {
                     </span>
                   </td>
                   <td style={{textAlign:'right'}}>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setModal(s)}>Éditer</button>
-                    {' '}
-                    <button className="btn btn-danger btn-sm" onClick={() => remove(s.id)}>Suppr.</button>
+                    {isAdmin && (
+                      <>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setModal(s)}>Éditer</button>
+                        {' '}
+                        <button className="btn btn-danger btn-sm" onClick={() => remove(s.id)}>Suppr.</button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}

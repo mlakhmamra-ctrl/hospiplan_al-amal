@@ -35,7 +35,16 @@ Le moyen le plus simple de lancer le projet complet est d'utiliser **Docker Comp
     ```
     > Le fichier SQL n'est chargé que si le volume PostgreSQL est neuf. Il **supprime et recrée** toutes les tables métier : ne le rejouez pas sur une base contenant des données à conserver.
 
-4.  **Accès aux services** :
+4.  **Connexion et profils** :
+    Connectez-vous avec le compte créé par `createsuperuser`, puis créez les autres dans la page **Comptes**.
+
+    | Profil | Droits |
+    |---|---|
+    | Administrateur | Tout, y compris les comptes et les fiches soignants |
+    | Cadre de santé | Gardes, affectations, absences, certifications et auto-planning |
+    | Soignant | Consultation du planning, de ses absences et de ses certifications |
+
+5.  **Accès aux services** :
     - **Interface Web (Frontend)** : [http://localhost:5173](http://localhost:5173)
     - **API (Backend)** : [http://localhost:8002/api/](http://localhost:8002/api/)
     - **Admin Django** : [http://localhost:8002/admin/](http://localhost:8002/admin/)
@@ -62,6 +71,7 @@ source venv/bin/activate  # Ou venv\Scripts\activate sur Windows
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_data
+python manage.py createsuperuser
 python manage.py runserver
 ```
 
@@ -85,6 +95,8 @@ Le déploiement recommandé pour ce projet est :
 **Configuration Vercel** : 
 1. Importez le dossier `frontend` comme projet Vercel.
 2. Ajoutez la variable d'environnement `VITE_API_URL` pointant vers l'URL de votre API déployée.
+
+> La connexion utilise un cookie de session : le frontend et l'API doivent être servis sur le **même domaine**, comme avec `render.yaml` ou Docker Compose. Un frontend Vercel appelant une API sur un autre domaine ne pourra pas se connecter.
 
 ---
 

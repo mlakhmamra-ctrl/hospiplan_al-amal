@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -351,3 +352,27 @@ class Rule(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.rule_type}={self.value})"
+
+
+class Account(models.Model):
+    """Rôle applicatif d'un utilisateur (seule table métier gérée par les migrations Django)."""
+    ADMIN = 'admin'
+    CADRE = 'cadre'
+    SOIGNANT = 'soignant'
+    ROLE_CHOICES = [
+        (ADMIN, 'Administrateur'),
+        (CADRE, 'Cadre de santé'),
+        (SOIGNANT, 'Soignant'),
+    ]
+    user  = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                 related_name='account')
+    role  = models.CharField(max_length=20, choices=ROLE_CHOICES)
+    # Pas de contrainte SQL : la table staff peut être créée après les migrations
+    staff = models.OneToOneField(Staff, null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name='account', db_constraint=False)
+
+    class Meta:
+        db_table = 'account'
+
+    def __str__(self):
+        return f"{self.user} ({self.get_role_display()})"

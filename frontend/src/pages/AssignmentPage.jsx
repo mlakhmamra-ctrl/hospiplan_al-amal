@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/client';
+import { useAuth } from '../hooks/useAuth';
 
 const fmtDt = (dt) => {
   if (!dt) return '';
@@ -107,6 +108,7 @@ function AssignmentForm({ onSaved }) {
 }
 
 export default function AssignmentPage() {
+  const { isManager } = useAuth();
   const [items, setItems]   = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
@@ -134,7 +136,7 @@ export default function AssignmentPage() {
         <div className="page-sub">9 contraintes dures vérifiées — refus retourne HTTP 409</div>
       </div>
 
-      <AssignmentForm onSaved={() => setTick(t=>t+1)} />
+      {isManager && <AssignmentForm onSaved={() => setTick(t=>t+1)} />}
 
       <div className="card" style={{marginTop:20,padding:0}}>
         <div style={{padding:'16px 24px',borderBottom:'1px solid #f0f3f7',fontSize:13,fontWeight:600,color:'#6b7a8d'}}>
@@ -168,7 +170,7 @@ export default function AssignmentPage() {
                     {a.shift_info ? `${fmtDt(a.shift_info.start)} → ${fmtDt(a.shift_info.end)}` : '—'}
                   </td>
                   <td style={{textAlign:'right'}}>
-                    <button className="btn btn-danger btn-sm" onClick={()=>remove(a.id)}>Retirer</button>
+                    {isManager && <button className="btn btn-danger btn-sm" onClick={()=>remove(a.id)}>Retirer</button>}
                   </td>
                 </tr>
               ))}

@@ -42,8 +42,15 @@ let shifts = [[1, 1, '2026-09-21T07:00:00', '2026-09-21T19:00:00', 4, 4], [1, 2,
 let assignments = [[1, 1], [1, 4], [2, 2], [3, 3]].map(([shift, person], index) => ({ id: index + 1, shift, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, shift_info: { care_unit: shifts[shift - 1].care_unit_name, service: shifts[shift - 1].service_name, start: shifts[shift - 1].start_datetime, end: shifts[shift - 1].end_datetime, type: shifts[shift - 1].shift_type_name }, assigned_at: '2026-09-18T10:00:00Z' }));
 let absences = [[3, 2, '2026-09-16', '2026-09-22', false], [7, 1, '2026-09-21', '2026-09-28', true], [5, 4, '2026-10-02', '2026-10-16', true]].map(([person, absence_type, start_date, expected_end_date, is_planned], index) => ({ id: index + 1, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, absence_type, absence_type_name: absenceTypes[absence_type - 1].name, start_date, expected_end_date, actual_end_date: null, is_planned }));
 let staffCertifications = [[1, 1, '2025-04-15', '2028-04-15'], [2, 2, '2025-06-20', '2028-06-20'], [5, 4, '2025-01-10', '2027-01-10']].map(([person, certification, obtained_date, expiration_date], index) => ({ id: index + 1, staff: person, staff_name: `${staff[person - 1].first_name} ${staff[person - 1].last_name}`, certification, certification_name: certifications[certification - 1].name, obtained_date, expiration_date }));
+const listFor = path => path.startsWith('/staff-certifications') ? staffCertifications : path.startsWith('/staff/') ? staff : path.startsWith('/shifts') ? shifts : path.startsWith('/assignments') ? assignments : path.startsWith('/absences') ? absences : path.startsWith('/certifications') ? certifications : null;
+const withNames = (path, row) => {
+  const person = staff.find(s => s.id === Number(row.staff));
+  if (!person || !path.startsWith('/staff-certifications')) return row;
+  return { ...row, staff_name: `${person.first_name} ${person.last_name}`, certification_name: certifications.find(c => c.id === Number(row.certification))?.name };
+};
 const pathOf = url => (url || '').replace(/^.*\/api/, '').split('?')[0];
 const dataFor = path => {
+  if (path.startsWith('/auth/me')) return { user: { username: 'Démo', role: 'admin', staff: null, staff_name: null } };
   if (path.startsWith('/dashboard')) return { total_staff_actif: staff.filter(s => s.is_active).length, absents_aujourd_hui: 2, gardes_cette_semaine: 24, gardes_non_couvertes_7j: 4, services };
   if (path.startsWith('/staff-certifications')) return staffCertifications;
   if (path.startsWith('/staff')) return staff;
@@ -63,9 +70,9 @@ export async function demoAdapter(config) {
   const path = pathOf(config.url); const method = (config.method || 'get').toLowerCase(); const data = typeof config.data === 'string' ? JSON.parse(config.data) : (config.data || {}); let response;
   if (method === 'post' && path.startsWith('/plannings/generate')) response = { score: 18.4, assignments_count: 4, preview: shifts.map((shift, index) => ({ staff_name: `${staff[index].first_name} ${staff[index].last_name}`, shift_info: `${shift.service_name} · ${shift.care_unit_name} · ${shift.shift_type_name}` })) };
   else if (method === 'post' && path.startsWith('/plannings/save')) response = { message: 'Démo : planning validé pour cette session.' };
-  else if (method === 'post') { const list = path.startsWith('/staff-certifications') ? staffCertifications : path.startsWith('/staff') ? staff : path.startsWith('/shifts') ? shifts : path.startsWith('/assignments') ? assignments : path.startsWith('/absences') ? absences : null; response = { ...data, id: Date.now() }; if (list) { list.push(response); } }
-  else if (method === 'delete') { const list = path.startsWith('/staff') ? staff : path.startsWith('/shifts') ? shifts : path.startsWith('/assignments') ? assignments : absences; const id = Number(path.match(/\/(\d+)\/?$/)?.[1]); const index = list.findIndex(x => x.id === id); if (index >= 0) list.splice(index, 1); response = null; }
-  else if (method === 'patch') { const list = path.startsWith('/staff') ? staff : absences; const item = list.find(x => x.id === Number(path.match(/\/(\d+)\/?$/)?.[1])); response = Object.assign(item || {}, data); }
-  else response = dataFor(path);
+  else if (method === 'post') { const list = listFor(path); response = withNames(path, { ...data, id: Date.now() }); if (list) { list.push(response); } }
+  else if (method === 'delete') { const list = listFor(path) || []; const id = Number(path.match(/\/(\d+)\/?$/)?.[1]); const index = list.findIndex(x => x.id === id); if (index >= 0) list.splice(index, 1); response = null; }
+  else if (method === 'patch') { const list = listFor(path) || []; const item = list.find(x => x.id === Number(path.match(/\/(\d+)\/?$/)?.[1])); response = Object.assign(item || {}, data); }
+  else response = structuredClone(dataFor(path));   // copie : React ignore un tableau modifié sur place
   return { data: response, status: 200, statusText: 'OK', headers: {}, config };
 }

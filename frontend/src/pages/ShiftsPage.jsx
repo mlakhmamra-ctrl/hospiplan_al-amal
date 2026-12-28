@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/client';
+import { useAuth } from '../hooks/useAuth';
 
 const fmtDt = (dt) => {
   if (!dt) return '';
@@ -13,22 +14,32 @@ const fmtDt = (dt) => {
 function ShiftModal({ onClose, onSaved }) {
   const [units, setUnits]   = useState([]);
   const [types, setTypes]   = useState([]);
+  const [certs, setCerts]   = useState([]);
   const [form, setForm]     = useState({
-    care_unit:'', shift_type:'', start_datetime:'', end_datetime:'', min_staff:1, max_staff:''
+    care_unit:'', shift_type:'', start_datetime:'', end_datetime:'', min_staff:1, max_staff:'',
+    required_certification_ids:[]
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr]       = useState(null);
 
   useEffect(() => {
     api.get('/care-units/?page_size=100').then(r => setUnits(r.data.results || r.data || []));
+    api.get('/certifications/').then(r => setCerts(r.data.results || r.data || []));
     api.get('/shift-types/').then(r => setTypes(r.data.results || r.data || []));
   }, []);
 
   const set = (k,v) => setForm(f=>({...f,[k]:v}));
 
+  const toggleCert = (id) => setForm(f => ({
+    ...f,
+    required_certification_ids: f.required_certification_ids.includes(id)
+      ? f.required_certification_ids.filter(c => c !== id)
+      : [...f.required_certification_ids, id],
+  }));
+
   const save = async () => {
     setSaving(true); setErr(null);
-    try { await api.post('/shifts/', form); onSaved(); }
+    try { await api.post('/shifts/', { ...form, max_staff: form.max_staff || null }); onSaved(); }
     catch(e) { setErr(e.message); setSaving(false); }
   };
 
@@ -73,6 +84,16 @@ function ShiftModal({ onClose, onSaved }) {
             <input type="number" min={1} value={form.max_staff} onChange={e=>set('max_staff',e.target.value)} placeholder="illimité"/>
           </div>
         </div>
+        <fieldset style={{border:0,marginBottom:14}}>
+          <legend className="form-label">Certifications exigées</legend>
+          {certs.map(c => (
+            <label key={c.id} style={{display:'flex',gap:8,alignItems:'center',fontSize:13.5,padding:'3px 0',cursor:'pointer'}}>
+              <input type="checkbox" style={{width:'auto'}}
+                checked={form.required_certification_ids.includes(c.id)} onChange={() => toggleCert(c.id)}/>
+              {c.name}
+            </label>
+          ))}
+        </fieldset>
         <div className="form-actions">
           <button className="btn btn-ghost" onClick={onClose}>Annuler</button>
           <button className="btn btn-primary" onClick={save} disabled={saving}>
@@ -85,6 +106,7 @@ function ShiftModal({ onClose, onSaved }) {
 }
 
 export default function ShiftsPage() {
+  const { isManager } = useAuth();
   const [modal, setModal]       = useState(false);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate]     = useState('');
@@ -121,7 +143,7 @@ export default function ShiftsPage() {
           <div className="page-title">Postes de garde</div>
           <div className="page-sub">{items.length} gardes</div>
         </div>
-        <button className="btn btn-primary" onClick={()=>setModal(true)}>+ Nouvelle garde</button>
+        {isManager && <button className="btn btn-primary" onClick={()=>setModal(true)}>+ Nouvelle garde</button>}
       </div>
 
       <div className="card" style={{marginBottom:16}}>
@@ -170,6 +192,11 @@ export default function ShiftsPage() {
                       <span className={`badge ${s.is_night?'badge-night':s.is_weekend?'badge-amber':'badge-gray'}`}>
                         {s.shift_type_name}
                       </span>
+                      {s.required_certifications?.length > 0 && (
+                        <div style={{fontSize:12,color:'#8a96a8',marginTop:4}}>
+                          ★ {s.required_certifications.map(c => c.certification_name).join(', ')}
+                        </div>
+                      )}
                     </td>
                     <td style={{fontSize:13}}>{fmtDt(s.start_datetime)}</td>
                     <td style={{fontSize:13}}>{fmtDt(s.end_datetime)}</td>
@@ -179,7 +206,7 @@ export default function ShiftsPage() {
                       </span>
                     </td>
                     <td style={{textAlign:'right'}}>
-                      <button className="btn btn-danger btn-sm" onClick={()=>remove(s.id)}>Suppr.</button>
+                      {isManager && <button className="btn btn-danger btn-sm" onClick={()=>remove(s.id)}>Suppr.</button>}
                     </td>
                   </tr>
                 );
