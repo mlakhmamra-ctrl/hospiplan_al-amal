@@ -116,13 +116,6 @@ export default function PlanningPage() {
           </table>
         </div>
       )}
-
-      {!result && !loading && !message && (
-        <div style={{textAlign:'center',padding:64,background:'#f8fafc',borderRadius:12,border:'2px dashed #e2e8f0',color:'#94a3b8'}}>
-          <div style={{fontSize:32,marginBottom:12}}>🧬</div>
-          <div>L'algorithme génétique va simuler 50 générations de plannings<br/>pour trouver la répartition la plus équitable.</div>
-        </div>
-      )}
     </div>
   );
 }
