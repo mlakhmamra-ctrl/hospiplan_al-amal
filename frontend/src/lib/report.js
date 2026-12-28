@@ -3,7 +3,6 @@ import { addDays, isoDay, mondayOf, parseDay, periodOfShift } from './dates';
 export const sum = (rows, value) => rows.reduce((n, r) => n + value(r), 0);
 export const isShort = (s) => s.assigned < s.min;
 export const number = (n, digits = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: digits });
-export const percent = (part, total) => (total ? Math.floor(part / total * 1000) / 10 : 0);
 
 export const groupBy = (rows, key) => {
   const groups = new Map();
@@ -26,7 +25,7 @@ export function bucketsOf(today, days) {
 
 export const prepare = (shifts, buckets) => shifts.map(s => {
   const day = s.start.slice(0, 10);
-  return { ...s, day, period: periodOfShift(s), bucket: buckets.of(day), weekday: (parseDay(day).getDay() + 6) % 7 };
+  return { ...s, day, period: periodOfShift(s), bucket: buckets.of(day) };
 });
 
 /**

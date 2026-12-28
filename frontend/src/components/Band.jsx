@@ -1,33 +1,22 @@
-import { Sparkline } from './charts';
+import { Link } from 'react-router-dom';
 
-/** Bandeau foncé en tête de rapport : titre, filtres et chiffres clés. */
-export function Band({ title, sub, actions, children }) {
+/** En-tête de rapport : titre, sous-titre et filtres. */
+export function Band({ title, sub, actions }) {
   return (
-    <header className="band">
-      <div className="band-top">
-        <div className="grow"><h1>{title}</h1><p className="first-cap">{sub}</p></div>
-        {actions}
-      </div>
-      {children}
+    <header className="page-header band">
+      <div className="grow"><h1 className="page-title">{title}</h1><p className="page-sub first-cap">{sub}</p></div>
+      {actions}
     </header>
   );
 }
 
-export function Kpi({ label, value, unit, note, alert, trend }) {
+export function Kpi({ label, value, unit, note, alert, to }) {
+  const Box = to ? Link : 'div';
   return (
-    <div className={`kpi ${alert ? 'alert-kpi' : ''}`}>
-      <span className="kpi-label">{label}</span>
+    <Box className={`kpi ${alert ? 'alert-kpi' : ''}`} to={to}>
       <span className="kpi-value">{value}{unit && <small> {unit}</small>}</span>
+      <span className="kpi-label">{label}</span>
       {note && <span className="kpi-note">{note}</span>}
-      {trend && <Sparkline values={trend}/>}
-    </div>
-  );
-}
-
-export function Slicer({ label, options, value, onChange }) {
-  return (
-    <div className="slicer" role="group" aria-label={label}>
-      {options.map(([key, text]) => <button key={key} aria-pressed={value === key} onClick={() => onChange(key)}>{text}</button>)}
-    </div>
+    </Box>
   );
 }

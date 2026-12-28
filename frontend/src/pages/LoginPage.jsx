@@ -3,12 +3,6 @@ import { authApi } from '../api/endpoints';
 import { Logo } from '../components/Icon';
 import { useAuth } from '../hooks/useAuth';
 
-// Dessin de fond : la frise des gardes, matin, après-midi et nuit
-const ART = Array.from({ length: 13 }, (_, r) => {
-  const shift = (r * 7) % 24 - 12;
-  return [[shift - 34, 30, 'night'], [shift, 30, 'morning'], [shift + 34, 30, 'afternoon'], [shift + 68, 30, 'night'], [shift + 102, 30, 'morning']];
-});
-
 export default function LoginPage() {
   const { setUser } = useAuth();
   const [username, setUsername] = useState('');
@@ -47,15 +41,6 @@ export default function LoginPage() {
         </div>
         <button className="btn btn-primary" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</button>
       </form>
-      <div className="login-art" aria-hidden="true">
-        {ART.map((row, r) => (
-          <div key={r} className="art-row">
-            {row.map(([left, width, period], i) => (
-              <i key={i} className={`edge-${period}`} style={{ left: `${left}%`, width: `${width}%`, animationDelay: `${(r + i) * 60}ms` }}/>
-            ))}
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

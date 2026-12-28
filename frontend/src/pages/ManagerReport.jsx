@@ -1,20 +1,18 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { refApi } from '../api/endpoints';
-import { Band, Kpi, Slicer } from '../components/Band';
-import { Area, Bars, Columns, Donut, Gauge, Legend, Matrix, Tile } from '../components/charts';
+import { Band, Kpi } from '../components/Band';
+import { Bars, Columns, Legend, Tile } from '../components/charts';
 import Icon from '../components/Icon';
 import Person from '../components/Person';
 import Timeline from '../components/Timeline';
 import { useFetch } from '../hooks/useFetch';
 import { addDays, dayLabel, hour, hoursOn, isoDay, parseDay, PERIODS, periodOfShift } from '../lib/dates';
-import { applyFilters, bucketsOf, groupBy, isShort, number, percent, prepare, sum } from '../lib/report';
+import { applyFilters, bucketsOf, groupBy, isShort, number, prepare, sum } from '../lib/report';
 
 const PAGES = [['', "Vue d'ensemble"], ['jour', 'Journée de garde'], ['equipe', 'Équipe']];
 const DAYS = [[7, '7 jours'], [28, '4 semaines'], [84, '12 semaines']];
-const WEEKDAYS = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
 const COVERED = 'var(--accent)', MISSING = 'var(--bad)';
-const STATES = { valid: ['Valides', 'var(--accent)'], soon: ['Expirent sous 60 jours', 'var(--morning)'], expired: ['Expirées', 'var(--bad)'] };
 const short = (iso) => dayLabel(parseDay(iso), { day: 'numeric', month: 'short' });
 const long = (iso) => dayLabel(parseDay(iso), { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -25,15 +23,15 @@ function Overview({ report, filters, toggle }) {
   const place = report.services.length === 1 ? 'unit' : 'service';
   const rows = applyFilters(all, filters);
   const missing = rows.filter(isShort);
-  const inBuckets = (list, value) => { const g = groupBy(list, s => s.bucket); return buckets.list.map(b => value(g.get(b.key) || [], b)); };
-
   const absences = report.absences.filter(a => !filters.service || a.service === filters.service);
   const absentOn = (days) => new Set(absences.filter(a => a.start <= days.at(-1) && a.end >= days[0]).map(a => a.staff)).size;
   const chosen = buckets.list.filter(b => !filters.bucket || b.key === filters.bucket);
   const absent = absentOn([chosen[0].days[0], chosen.at(-1).days.at(-1)]);
 
   const bucketTitle = (b) => (buckets.byWeek ? `Semaine du ${short(b.key)}` : long(b.key));
-  const columns = inBuckets(applyFilters(all, filters, 'bucket'), (list, b) => {
+  const byBucket = groupBy(applyFilters(all, filters, 'bucket'), s => s.bucket);
+  const columns = buckets.list.map(b => {
+    const list = byBucket.get(b.key) || [];
     const n = list.filter(isShort).length;
     const d = parseDay(b.key);
     return {
@@ -42,68 +40,37 @@ function Overview({ report, filters, toggle }) {
       parts: [{ name: 'à couvrir', value: n, color: MISSING }, { name: 'couvertes', value: list.length - n, color: COVERED }],
     };
   });
-  const periods = groupBy(applyFilters(all, filters, 'period'), s => s.period);
-  const places = [...groupBy(applyFilters(all, filters, place), s => s[place])];
-  const shortBy = places.map(([key, list]) => ({
-    key, label: key, value: list.filter(isShort).length, title: `${key} : ${list.filter(isShort).length} à couvrir sur ${list.length}`,
-  })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
-
-  const cells = (list) => WEEKDAYS.map((name, i) => {
-    const day = list.filter(s => s.weekday === i), n = day.filter(isShort).length;
-    return { value: day.length ? percent(day.length - n, day.length) : null, title: day.length ? `${name} : ${day.length - n} couvertes sur ${day.length}` : `${name} : aucune garde` };
-  });
-  const matrix = [
-    ...places.sort(([a], [b]) => a.localeCompare(b)).map(([key, list]) => ({ key, label: key, cells: cells(list) })),
-    { key: '__total', label: 'Total', total: true, cells: cells(rows) },
-  ];
+  const places = [...groupBy(applyFilters(all, filters, place), s => s[place])].map(([key, list]) => {
+    const n = list.filter(isShort).length;
+    return { key, label: key, value: list.length, missing: n, title: `${key} : ${list.length} gardes, dont ${n} à couvrir` };
+  }).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 
   return (
     <>
       <div className="kpis">
-        <Kpi label="Taux de couverture" value={number(percent(rows.length - missing.length, rows.length), 1)} unit="%"
-          trend={inBuckets(rows, l => percent(l.length - l.filter(isShort).length, l.length))}/>
-        <Kpi label="Gardes à couvrir" value={number(missing.length)} alert={missing.length > 0} trend={inBuckets(rows, l => l.filter(isShort).length)}/>
-        <Kpi label="Gardes planifiées" value={number(rows.length)} trend={inBuckets(rows, l => l.length)}/>
-        <Kpi label="Heures de travail" value={number(sum(rows, s => s.hours * s.assigned))} unit="h" trend={inBuckets(rows, l => sum(l, s => s.hours * s.assigned))}/>
-        <Kpi label="Soignants par garde" value={number(rows.length ? sum(rows, s => s.assigned) / rows.length : 0, 1)}
-          trend={inBuckets(rows, l => (l.length ? sum(l, s => s.assigned) / l.length : 0))}/>
-        <Kpi label="Soignants absents" value={number(absent)} trend={buckets.list.map(b => absentOn(b.days))}/>
+        <Kpi label="Gardes prévues" value={number(rows.length)}/>
+        <Kpi label="Gardes couvertes" value={number(rows.length - missing.length)}/>
+        <Kpi label="Gardes à couvrir" value={number(missing.length)} alert={missing.length > 0}/>
+        <Kpi label="Soignants absents" value={number(absent)}/>
       </div>
       <div className="tiles">
-        <Tile title="Couverture des gardes" className="w3">
-          <Gauge value={percent(rows.length - missing.length, rows.length)} label="de gardes couvertes">
-            <span><b>{number(rows.length - missing.length)}</b> couvertes</span>
-            <span className={missing.length ? 'bad' : ''}><b>{number(missing.length)}</b> à couvrir</span>
-          </Gauge>
-        </Tile>
-        <Tile title={buckets.byWeek ? 'Gardes par semaine' : 'Gardes par jour'} className="w6"
+        <Tile title={buckets.byWeek ? 'Gardes par semaine' : 'Gardes par jour'} className="w7"
           note={<Legend items={[['Couvertes', COVERED], ['À couvrir', MISSING]]}/>}>
           <Columns rows={columns} selected={filters.bucket} onSelect={(k) => toggle('bucket', k)}/>
         </Tile>
-        <Tile title="Répartition des gardes" className="w3">
-          <Donut unit="gardes" selected={filters.period} onSelect={(k) => toggle('period', k)}
-            rows={Object.entries(PERIODS).map(([key, p]) => ({ key, label: p.label, value: periods.get(key)?.length || 0, color: `var(--${key})` }))}/>
-        </Tile>
-        <Tile title={place === 'unit' ? 'À couvrir par unité' : 'À couvrir par service'} className="w3">
-          <Bars rows={shortBy} color={MISSING} selected={filters[place]} onSelect={(k) => toggle(place, k)}/>
-        </Tile>
-        <Tile title="Taux de couverture par jour de la semaine" className="w6">
-          <Matrix rows={matrix} columns={WEEKDAYS} corner={place === 'unit' ? 'Unité' : 'Service'} selected={filters[place]} onSelect={(k) => toggle(place, k)}/>
-        </Tile>
-        <Tile title={buckets.byWeek ? 'Absents par semaine' : 'Absents par jour'} className="w3">
-          <Area unit="soignants absents" empty="Aucun absent sur cette période." color="var(--afternoon)" rows={buckets.list.map(b => ({ key: b.key, title: short(b.key), value: absentOn(b.days) }))}/>
+        <Tile title={place === 'unit' ? 'Gardes par unité' : 'Gardes par service'} className="w5">
+          <Bars rows={places} selected={filters[place]} onSelect={(k) => toggle(place, k)}/>
         </Tile>
         <Tile title="Gardes à couvrir" className="w12" note={missing.length > 0 && `${number(missing.length)} au total`}>
           {missing.length === 0 ? <p className="empty">Toutes les gardes de cette sélection sont couvertes.</p> : (
             <div className="table-scroll">
               <table className="report-table">
-                <thead><tr><th>Date</th><th>Horaire</th><th>Service</th><th>Unité</th><th>Moment</th><th>Affectés</th><th>Requis</th><th></th></tr></thead>
+                <thead><tr><th>Jour</th><th>Heure</th><th>Service</th><th>Unité</th><th>Moment</th><th>Affectés</th><th>Requis</th><th></th></tr></thead>
                 <tbody>
                   {missing.slice(0, 60).map(s => (
                     <tr key={s.id}>
                       <td className="first-cap">{long(s.day)}</td><td>{hour(s.start)}</td><td>{s.service}</td><td>{s.unit}</td>
-                      <td><i className={`swatch p-${s.period}`}/> {PERIODS[s.period].label}</td>
-                      <td>{s.assigned}</td><td>{s.min}</td>
+                      <td>{PERIODS[s.period].label}</td><td>{s.assigned}</td><td>{s.min}</td>
                       <td><Link to={`/gardes?date=${s.day}&service=${encodeURIComponent(s.service)}`}>Ouvrir</Link></td>
                     </tr>
                   ))}
@@ -122,31 +89,26 @@ function Team({ report, filters, toggle }) {
   const own = (rows, except) => rows.filter(r => except || !filters.service || r.service === filters.service);
   const tally = (rows, key) => [...groupBy(rows, r => r[key])].map(([k, list]) => ({ key: k, label: k || 'Sans service', value: sum(list, r => r.count ?? 1) }))
     .sort((a, b) => b.value - a.value);
-  const certs = Object.fromEntries(Object.keys(STATES).map(k => [k, sum(own(report.certifications).filter(c => c.state === k), c => c.count)]));
+  const certs = (state) => sum(own(report.certifications).filter(c => c.state === state), c => c.count);
   const absences = own(report.absences);
   const now = absences.filter(a => a.start <= report.today && a.end >= report.today);
   const headcount = sum(own(report.staff), s => s.count);
 
   return (
     <>
-      <div className="kpis kpis-5">
+      <div className="kpis">
         <Kpi label="Soignants actifs" value={number(headcount)}/>
         <Kpi label="Absents aujourd'hui" value={number(new Set(now.map(a => a.staff)).size)}/>
-        <Kpi label="Absences sur la période" value={number(absences.length)}/>
-        <Kpi label="Certifications expirées" value={number(certs.expired)} alert={certs.expired > 0}/>
-        <Kpi label="Expirent sous 60 jours" value={number(certs.soon)}/>
+        <Kpi label="Certifications expirées" value={number(certs('expired'))} alert={certs('expired') > 0} to="/certifications?statut=expired"/>
+        <Kpi label="Certifications à renouveler sous 60 jours" value={number(certs('soon'))} to="/certifications?statut=soon"/>
       </div>
       <div className="tiles">
         <Tile title="Soignants par service" className="w4">
-          <Bars rows={tally(report.staff, 'service')} color="var(--accent)" selected={filters.service} onSelect={(k) => toggle('service', k)}/>
+          <Bars rows={tally(report.staff, 'service')} selected={filters.service} onSelect={(k) => toggle('service', k)}/>
         </Tile>
-        <Tile title="Soignants par rôle" note="un soignant peut en avoir plusieurs" className="w4"><Bars rows={tally(own(report.roles), 'role')} color="var(--afternoon)"/></Tile>
-        <Tile title="État des certifications" className="w4">
-          <Donut unit="certifications" rows={Object.entries(STATES).map(([key, [label, color]]) => ({ key, label, color, value: certs[key] }))}/>
-          <Link className="tile-link" to="/certifications?statut=expired">Voir les certifications expirées</Link>
-        </Tile>
-        <Tile title="Absences par motif" className="w4"><Bars rows={tally(absences, 'type')} color="var(--night)" empty="Aucune absence sur cette période."/></Tile>
-        <Tile title="Absences de la période" className="w8" note={`${absences.length} au total`}>
+        <Tile title="Soignants par rôle" className="w4"><Bars rows={tally(own(report.roles), 'role')}/></Tile>
+        <Tile title="Absences par motif" className="w4"><Bars rows={tally(absences, 'type')} empty="Aucune absence sur cette période."/></Tile>
+        <Tile title="Absences de la période" className="w12" note={`${absences.length} au total`}>
           <div className="table-scroll">
             <table className="report-table">
               <thead><tr><th>Soignant</th><th>Service</th><th>Motif</th><th>Début</th><th>Fin</th></tr></thead>
@@ -184,7 +146,7 @@ function DutyDay({ filters }) {
   }));
   return (
     <>
-      <div className="kpis kpis-4">
+      <div className="kpis">
         <Kpi label="En poste maintenant" value={number(sum(active, s => s.assigned))}/>
         <Kpi label="Unités ouvertes" value={number(units.length)}/>
         <Kpi label="Gardes du jour" value={number(shifts.length)}/>
@@ -213,11 +175,11 @@ export default function ManagerReport() {
 
   if (error) return <div className="alert alert-error" role="alert">Impossible de charger le rapport : {error}</div>;
   if (!data) return <div className="skeleton" style={{ height: 520 }}/>;
-  const names = { period: (v) => PERIODS[v].label, bucket: (v) => (data.days > 31 ? `Semaine du ${short(v)}` : long(v)) };
+  const names = { bucket: (v) => (data.days > 31 ? `Semaine du ${short(v)}` : long(v)) };
 
   return (
     <div className="report">
-      <Band title={data.scope === 'service' ? data.services.join(', ') : "Tout l'hôpital"}
+      <Band title={data.scope === 'service' ? data.services.join(', ') : 'Planning des gardes'}
         sub={page === 'jour' ? long(data.today) : `Du ${short(data.today)} au ${short(isoDay(addDays(parseDay(data.today), data.days - 1)))}`}
         actions={(
           <div className="band-actions">
@@ -227,8 +189,11 @@ export default function ManagerReport() {
                 {data.services.map(s => <option key={s}>{s}</option>)}
               </select>
             )}
-            {page !== 'jour' && <Slicer label="Période" options={DAYS} value={days} onChange={(d) => { setDays(d); setFilters(f => ({ ...f, bucket: null })); }}/>}
-            <Link className="btn btn-band" to="/planning"><Icon name="spark" size={18}/>Remplir</Link>
+            {page !== 'jour' && (
+              <select aria-label="Période" value={days} onChange={e => { setDays(Number(e.target.value)); setFilters(f => ({ ...f, bucket: null })); }}>
+                {DAYS.map(([n, text]) => <option key={n} value={n}>{text}</option>)}
+              </select>
+            )}
           </div>
         )}/>
       <div className="report-tabs">
