@@ -24,7 +24,7 @@ from .serializers import (
     AbsenceTypeSerializer, AbsenceSerializer,
     RuleSerializer,
 )
-from .constraints import check_all_hard_constraints
+from .constraints import check_all_hard_constraints, check_not_absent
 from .permissions import MANAGERS, visible_to
 
 
@@ -143,7 +143,9 @@ class ShiftAssignmentDestroy(generics.DestroyAPIView):
         shift = instance.shift
         current_count = shift.assignments.count()
 
-        if current_count <= shift.min_staff:
+        # Un soignant absent doit pouvoir être retiré : il ne compte plus dans l'effectif
+        is_available, _ = check_not_absent(instance.staff, shift)
+        if is_available and current_count <= shift.min_staff:
             return Response(
                 {
                     'error': 'Violation du seuil de sécurité',
@@ -158,7 +160,32 @@ class ShiftAssignmentDestroy(generics.DestroyAPIView):
         return super().destroy(request, *args, **kwargs)
 
 
-class AbsenceListCreate(generics.ListCreateAPIView):
+class AbsenceConflictsMixin:
+    """
+    Une absence est toujours enregistrée (une maladie ne se refuse pas), mais la
+    réponse liste les gardes déjà attribuées au soignant sur la période.
+    """
+
+    def _with_conflicts(self, response):
+        absence = Absence.objects.get(pk=response.data['id'])
+        end = absence.actual_end_date or absence.expected_end_date
+        assignments = ShiftAssignment.objects.filter(
+            staff=absence.staff_id,
+            shift__start_datetime__date__range=(absence.start_date, end),
+        ).select_related('shift__care_unit__service', 'shift__shift_type').order_by('shift__start_datetime')
+        response.data['conflicts'] = [
+            {'assignment': a.id, 'shift': a.shift_id, 'shift_info': str(a.shift)} for a in assignments
+        ]
+        return response
+
+    def create(self, request, *args, **kwargs):
+        return self._with_conflicts(super().create(request, *args, **kwargs))
+
+    def update(self, request, *args, **kwargs):
+        return self._with_conflicts(super().update(request, *args, **kwargs))
+
+
+class AbsenceListCreate(AbsenceConflictsMixin, generics.ListCreateAPIView):
     write_roles = MANAGERS
 
     serializer_class = AbsenceSerializer
@@ -170,7 +197,7 @@ class AbsenceListCreate(generics.ListCreateAPIView):
         return qs
 
 
-class AbsenceRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
+class AbsenceRetrieveUpdateDestroy(AbsenceConflictsMixin, generics.RetrieveUpdateDestroyAPIView):
     write_roles = MANAGERS
     serializer_class = AbsenceSerializer
 

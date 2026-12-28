@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { authApi } from '../api/endpoints';
 import { isDemo, ROLE_LABEL, useAuth } from '../hooks/useAuth';
+import PasswordModal from './PasswordModal';
 import './Layout.css';
 
 const NAV = [
@@ -16,6 +18,7 @@ const NAV = [
 
 export default function Layout({ children }) {
   const { user, setUser, isAdmin, isManager } = useAuth();
+  const [changingPassword, setChangingPassword] = useState(false);
   const items = NAV.filter(({ access }) =>
     !access || (access === 'manager' ? isManager : isAdmin));
 
@@ -47,9 +50,15 @@ export default function Layout({ children }) {
         <div className="hp-sidebar-footer">
           <div style={{color:'var(--text-bright)',fontSize:13}}>{user.staff_name || user.username}</div>
           <div>{ROLE_LABEL[user.role]}</div>
-          {!isDemo && <button className="hp-logout" onClick={logout}>Se déconnecter</button>}
+          {!isDemo && (
+            <>
+              <button className="hp-logout" onClick={() => setChangingPassword(true)}>Mot de passe</button>
+              <button className="hp-logout" onClick={logout}>Se déconnecter</button>
+            </>
+          )}
         </div>
       </aside>
+      {changingPassword && <PasswordModal onClose={() => setChangingPassword(false)} />}
       <main className="hp-main">
         {children}
       </main>

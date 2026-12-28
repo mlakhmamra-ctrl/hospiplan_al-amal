@@ -39,7 +39,7 @@ function AbsenceModal({ onClose, onSaved }) {
 
   const save = async () => {
     setSaving(true); setErr(null);
-    try { await api.post('/absences/', form); onSaved(); }
+    try { const res = await api.post('/absences/', form); onSaved(res.data); }
     catch(e) { setErr(e.message); setSaving(false); }
   };
 
@@ -100,6 +100,26 @@ export default function AbsencePage() {
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
 
+  const [conflicts, setConflicts] = useState(null);   // { staff_name, list }
+  const [releasing, setReleasing] = useState(false);
+
+  const saved = (absence) => {
+    setModal(false); load();
+    setConflicts(absence.conflicts?.length
+      ? { staff_name: absence.staff_name, list: absence.conflicts } : null);
+  };
+
+  const release = async () => {
+    setReleasing(true);
+    const left = [];
+    for (const c of conflicts.list) {
+      try { await api.delete(`/assignments/${c.assignment}/`); }
+      catch (e) { left.push({ ...c, error: e.message }); }
+    }
+    setConflicts(left.length ? { ...conflicts, list: left } : null);
+    setReleasing(false);
+  };
+
   const load = () => {
     setLoading(true); setError(null);
     api.get('/absences/?page_size=1000')
@@ -155,7 +175,22 @@ export default function AbsencePage() {
 
   return (
     <div>
-      {modal && <AbsenceModal onClose={()=>setModal(false)} onSaved={()=>{setModal(false);load();}}/>}
+      {modal && <AbsenceModal onClose={()=>setModal(false)} onSaved={saved}/>}
+
+      {conflicts && (
+        <div className="alert alert-error" role="alert">
+          <div style={{fontWeight:600}}>
+            {conflicts.staff_name} est encore affecté(e) à {conflicts.list.length} garde(s) pendant cette absence :
+          </div>
+          <ul style={{paddingLeft:16,margin:'6px 0 10px',lineHeight:1.8}}>
+            {conflicts.list.map(c => <li key={c.assignment}>{c.shift_info}{c.error && ` — ${c.error}`}</li>)}
+          </ul>
+          <button className="btn btn-danger btn-sm" onClick={release} disabled={releasing}>
+            {releasing ? 'Retrait…' : 'Retirer de ces gardes'}
+          </button>{' '}
+          <button className="btn btn-ghost btn-sm" onClick={() => setConflicts(null)} disabled={releasing}>Garder ces affectations</button>
+        </div>
+      )}
 
       <div className="page-header" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between'}}>
         <div>

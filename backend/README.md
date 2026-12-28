@@ -46,7 +46,7 @@ python manage.py runserver
 | GET | `/api/dashboard/` | KPIs tableau de bord |
 | GET/POST | `/api/staff-certifications/` | Certifications des soignants |
 | PATCH/DELETE | `/api/staff-certifications/<id>/` | Renouveler / retirer |
-| GET, POST | `/api/auth/me/`, `/api/auth/login/`, `/api/auth/logout/` | Session |
+| GET, POST | `/api/auth/me/`, `/api/auth/login/`, `/api/auth/logout/`, `/api/auth/password/` | Session et mot de passe |
 | GET/POST/PATCH | `/api/accounts/` | Comptes (administrateur) |
 | GET | `/api/health/` | État du service (public) |
 

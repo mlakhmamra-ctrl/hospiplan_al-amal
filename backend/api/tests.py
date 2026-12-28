@@ -333,3 +333,45 @@ class CertificationTests(PlanningTestCase):
         shift = response.json()['id']
         self.assertEqual(self.send('post', 'assignments/', {'staff': other.id, 'shift': shift}).status_code, 409)
         self.assertEqual([r['staff_id'] for r in self.generate()], [holder.id])
+
+class AbsenceTests(PlanningTestCase):
+    def declare(self, staff, start, end):
+        kind, _ = AbsenceType.objects.get_or_create(name='Maladie')
+        return self.client.post('/api/absences/', {
+            'staff': staff.id, 'absence_type': kind.id, 'start_date': start, 'expected_end_date': end,
+        }, content_type='application/json')
+
+    def test_reversed_dates_are_refused(self):
+        response = self.declare(self.staff('a'), '2027-06-08', '2027-06-07')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('expected_end_date', response.json())
+
+    def test_conflicts_are_listed_and_can_be_released(self):
+        a = self.staff('a')
+        inside, outside = (
+            ShiftAssignment.objects.create(staff=a, shift=self.shift(day, 7)) for day in (0, 3))
+        self.assertEqual(self.client.delete(f'/api/assignments/{inside.id}/').status_code, 409)
+        response = self.declare(a, '2027-06-07', '2027-06-08')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual([c['assignment'] for c in response.json()['conflicts']], [inside.id])
+        self.assertEqual(self.client.delete(f'/api/assignments/{inside.id}/').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/assignments/{outside.id}/').status_code, 409)
+
+
+class PasswordTests(PlanningTestCase):
+    def test_user_changes_own_password(self):
+        user = get_user_model().objects.create_user('aya', password='Motdepasse-long-1')
+        Account.objects.create(user=user, role='cadre')
+        here, elsewhere = Client(), Client()
+        here.force_login(user)
+        elsewhere.force_login(user)
+
+        def change(current, new):
+            return here.post('/api/auth/password/', {'current_password': current, 'new_password': new},
+                             content_type='application/json').status_code
+
+        self.assertEqual(change('faux', 'Autre-passe-long-2'), 400)
+        self.assertEqual(change('Motdepasse-long-1', '123'), 400)
+        self.assertEqual(change('Motdepasse-long-1', 'Autre-passe-long-2'), 204)
+        self.assertEqual(here.get('/api/shifts/').status_code, 200)
+        self.assertEqual(elsewhere.get('/api/shifts/').status_code, 401)

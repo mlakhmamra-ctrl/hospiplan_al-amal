@@ -1,5 +1,5 @@
 """Connexion, session courante et gestion des comptes."""
-from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -12,7 +12,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from .models import Account, Staff
-from .permissions import ADMIN, SOIGNANT, get_role
+from .permissions import ADMIN, ALL_ROLES, SOIGNANT, get_role
 
 User = get_user_model()
 
@@ -80,6 +80,25 @@ class LogoutView(APIView):
 
     def post(self, request):
         logout(request)
+        return Response(status=204)
+
+
+class PasswordView(APIView):
+    """Changement de son propre mot de passe."""
+    write_roles = ALL_ROLES
+
+    def post(self, request):
+        user = request.user
+        if not user.check_password(str(request.data.get('current_password', ''))):
+            return Response({'current_password': ['Mot de passe actuel incorrect.']}, status=400)
+        password = str(request.data.get('new_password', ''))
+        try:
+            validate_password(password, user)
+        except DjangoValidationError as exc:
+            return Response({'new_password': exc.messages}, status=400)
+        user.set_password(password)
+        user.save(update_fields=['password'])
+        update_session_auth_hash(request, user)   # garde la session courante, ferme les autres
         return Response(status=204)
 
 

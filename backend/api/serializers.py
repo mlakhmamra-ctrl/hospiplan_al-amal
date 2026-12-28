@@ -274,6 +274,16 @@ class AbsenceSerializer(serializers.ModelSerializer):
                   'absence_type_name', 'start_date', 'expected_end_date',
                   'actual_end_date', 'is_planned']
 
+    def validate(self, attrs):
+        def value(name):
+            return attrs.get(name, getattr(self.instance, name, None))
+
+        for field in ('expected_end_date', 'actual_end_date'):
+            if value(field) and value(field) < value('start_date'):
+                raise serializers.ValidationError(
+                    {field: "La fin de l'absence ne peut pas précéder son début."})
+        return attrs
+
 
 # ─── Divers ────────────────────────────────────────────────────
 
