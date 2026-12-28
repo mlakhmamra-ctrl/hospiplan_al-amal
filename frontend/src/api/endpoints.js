@@ -14,7 +14,7 @@ export const accountsApi = {
 };
 
 export const staffCertsApi = {
-  list:   ()      => api.get('/staff-certifications/', { params: { page_size: 10000 } }),
+  list:   (query = '') => api.get(`/staff-certifications/?page_size=10000${query}`),
   create: (data)  => api.post('/staff-certifications/', data),
   update: (id, d) => api.patch(`/staff-certifications/${id}/`, d),
   remove: (id)    => api.delete(`/staff-certifications/${id}/`),

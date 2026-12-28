@@ -6,7 +6,7 @@ Chaque fonction retourne (ok: bool, message: str).
 check_all_hard_constraints() appelle tout et lève une ValidationError
 avec la liste de toutes les violations détectées.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from django.core.exceptions import ValidationError
 from django.db import models
 from .models import (
@@ -18,6 +18,21 @@ from .models import (
 # ─────────────────────────────────────────────────────────────
 # Helpers
 # ─────────────────────────────────────────────────────────────
+
+def on_days(field, first=None, last=None):
+    """
+    Filtre des gardes qui commencent entre deux jours inclus.
+
+    Les colonnes SQL n'ont pas de fuseau : `__date` leur retirerait une heure et
+    classerait une garde de minuit la veille.
+    """
+    bounds = {}
+    if first:
+        bounds[f'{field}__gte'] = datetime.combine(first, time.min, tzinfo=timezone.utc)
+    if last:
+        bounds[f'{field}__lt'] = datetime.combine(last + timedelta(days=1), time.min, tzinfo=timezone.utc)
+    return bounds
+
 
 def _get_rule_value(rule_type: str, ref_date: date = None) -> float | None:
     """Lit une règle depuis la table `rule` (configurable)."""
@@ -219,7 +234,7 @@ def check_weekly_hours(staff: Staff, shift: Shift) -> tuple[bool, str]:
         (a.shift.end_datetime - a.shift.start_datetime).total_seconds() / 3600
         for a in ShiftAssignment.objects.filter(
             staff=staff,
-            shift__start_datetime__date__range=(week_start, week_end),
+            **on_days('shift__start_datetime', week_start, week_end),
         ).select_related('shift')
     )
     shift_hours = (shift.end_datetime - shift.start_datetime).total_seconds() / 3600

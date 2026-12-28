@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import api from '../api/client';
 import MoreRows from '../components/MoreRows';
 import { useAuth } from '../hooks/useAuth';
+import TeamToggle from '../components/TeamToggle';
+import { useTeam } from '../hooks/useTeam';
 
 const ROLE_COLOR = {
   'Medecin':'badge-teal','IDE':'badge-navy','Aide-Soignant':'badge-amber',
@@ -181,6 +183,8 @@ function StaffModal({ staff, onClose, onSaved }) {
 }
 
 export default function StaffPage() {
+  const scope = useTeam();
+  const { query } = scope;
   const [limit, setLimit] = useState(50);
   const { isAdmin } = useAuth();
   const [filter, setFilter]   = useState('');
@@ -191,7 +195,7 @@ export default function StaffPage() {
 
   const load = () => {
     setLoading(true);
-    api.get('/staff/?page_size=2000')
+    api.get(`/staff/?page_size=2000${query}`)
       .then(res => {
         const d = res.data;
         setItems(Array.isArray(d) ? d : (d.results || []));
@@ -200,7 +204,7 @@ export default function StaffPage() {
       .catch(e => { setError(e.message); setLoading(false); });
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [query]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = items.filter(s =>
     !filter ||
@@ -229,6 +233,7 @@ export default function StaffPage() {
         </div>
         {isAdmin && <button className="btn btn-primary" onClick={() => setModal('new')}>+ Nouveau soignant</button>}
       </div>
+      <TeamToggle {...scope}/>
 
       <div className="card" style={{marginBottom:16}}>
         <input placeholder="Rechercher par nom, prénom ou email…"

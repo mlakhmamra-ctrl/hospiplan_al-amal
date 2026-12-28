@@ -2,7 +2,7 @@
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from .models import Account
+from .models import Account, Service
 
 ADMIN = Account.ADMIN
 CADRE = Account.CADRE
@@ -27,6 +27,13 @@ def visible_to(user, queryset):
     if get_role(user) == SOIGNANT:
         return queryset.filter(staff_id=user.account.staff_id)
     return queryset
+
+
+def managed_services(user):
+    """Services dirigés par ce cadre (vide pour les autres rôles ou sans service)."""
+    if get_role(user) != CADRE or not user.account.staff_id:
+        return []
+    return list(Service.objects.filter(manager=user.account.staff_id).order_by('name'))
 
 
 class RolePermission(BasePermission):

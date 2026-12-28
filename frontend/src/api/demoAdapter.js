@@ -66,7 +66,11 @@ const dashboard = () => {
   return {
     today: iso(0), total_staff_actif: staff.filter(s => s.is_active).length, absents_aujourd_hui: 2,
     gardes_cette_semaine: coverage.reduce((n, c) => n + c.total, 0), gardes_non_couvertes_7j: uncovered.length,
-    services, coverage, uncovered: uncovered.slice(0, 6), my_shifts: [], training_requests: 0,
+    scope: 'hospital', absent_staff: [], coverage, uncovered: uncovered.slice(0, 6), training_requests: 0,
+    services: services.map(s => {
+      const rows = coverage.flatMap(c => on(c.date)).filter(x => x.service_name === s.name);
+      return { ...s, total: rows.length, uncovered: rows.filter(short).length };
+    }),
     staff_by_hour: Array.from({ length: 24 }, (_, h) => (h >= 7 && h < 19 ? dayTeam : nightTeam)),
     certifications_expired: staffCertifications.filter(c => c.expiration_date && c.expiration_date <= iso(0)).length,
     certifications_soon: staffCertifications.filter(c => c.expiration_date > iso(0) && c.expiration_date <= iso(60)).length,

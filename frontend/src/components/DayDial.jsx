@@ -11,8 +11,8 @@ function wedge(h, r) {
   return `M${point(INNER, a)} L${point(r, a)} A${r} ${r} 0 0 1 ${point(r, b)} L${point(INNER, b)} A${INNER} ${INNER} 0 0 0 ${point(INNER, a)}Z`;
 }
 
-/** Effectif en poste heure par heure, sur un cadran de 24 heures. */
-export default function DayDial({ hours }) {
+/** Effectif heure par heure sur un cadran de 24 heures ; `center` remplace les chiffres par un texte fixe. */
+export default function DayDial({ hours, center }) {
   const [now] = useState(() => new Date());
   const [active, setActive] = useState(null);
   const current = now.getHours();
@@ -22,10 +22,10 @@ export default function DayDial({ hours }) {
 
   return (
     <figure className="dial">
-      <svg viewBox="0 0 320 320" role="img" aria-label={`${hours[current]} soignants en poste actuellement`}
+      <svg viewBox="0 0 320 320" role="img" aria-label={center ? `De ${center.value} ${center.label}` : `${hours[current]} soignants en poste actuellement`}
         onPointerLeave={() => setActive(null)}>
         {hours.map((n, h) => (
-          <g key={h} className={`dial-hour ${h === shown ? 'on' : ''}`} onPointerEnter={() => setActive(h)} onClick={() => setActive(h)}>
+          <g key={h} className={`dial-hour ${!center && h === shown ? 'on' : ''}`} onPointerEnter={() => setActive(h)} onClick={() => setActive(h)}>
             <path d={wedge(h, OUTER)} className="dial-track"/>
             {n > 0 && <path d={wedge(h, INNER + 6 + (OUTER - INNER - 6) * n / max)} className={`p-${periodOfHour(h)}`}/>}
           </g>
@@ -36,17 +36,17 @@ export default function DayDial({ hours }) {
           const a = angle(h);
           return <text key={h} x={C + 153 * Math.cos(a)} y={C + 153 * Math.sin(a) + 4} className="dial-tick">{h}</text>;
         })}
-        <text x={C} y={C + 8} className="dial-value">{hours[shown]}</text>
-        <text x={C} y={C + 30} className="dial-label">{active === null ? 'en poste maintenant' : `de ${shown} h à ${shown + 1} h`}</text>
+        <text x={C} y={C + 8} className="dial-value">{center ? center.value : hours[shown]}</text>
+        <text x={C} y={C + 30} className="dial-label">{center ? center.label : active === null ? 'en poste maintenant' : `de ${shown} h à ${shown + 1} h`}</text>
       </svg>
       <figcaption>
         <ul className="legend">
           {Object.entries(PERIODS).map(([k, p]) => <li key={k}><i className={`swatch p-${k}`}/>{p.label}</li>)}
         </ul>
-        <details>
+        {!center && <details>
           <summary>Voir les chiffres</summary>
           <div className="dial-table">{hours.map((n, h) => <span key={h}>{h} h <b>{n}</b></span>)}</div>
-        </details>
+        </details>}
       </figcaption>
     </figure>
   );

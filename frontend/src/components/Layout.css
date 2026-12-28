@@ -202,12 +202,32 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--brand-soft)
 .services a { color: inherit; text-decoration: none; }
 .services a:hover { color: var(--brand); text-decoration: underline; }
 
+.count { font-size: 13px; color: var(--muted); }
+.count-bad { font-size: 13px; font-weight: 500; color: #97241c; }
+.services li { gap: 14px; }
+.services li > :last-child { text-align: right; }
+.people li { padding: 9px 0; }
+.admin-link { margin-top: 16px; }
+.hero-scope { margin-top: 10px; font-size: 18px; font-weight: 500; color: var(--saffron); }
+.hero-place { margin: -16px 0 24px; font-size: 17px; color: #e4e1fa; }
+.my-week { margin-bottom: 20px; }
+.my-week ol { list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.my-week li { display: flex; flex-direction: column; gap: 8px; min-height: 124px; padding: 12px; border-radius: 14px; background: var(--paper); }
+.my-week li.today { box-shadow: inset 0 0 0 2.5px var(--brand); }
+.my-day { color: var(--muted); }
+.my-day b { font-size: 18px; color: var(--ink); }
+.my-rest { color: var(--muted); font-size: 13px; }
+.my-shift { padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.35; color: var(--ink); text-decoration: none; background: color-mix(in srgb, var(--edge) 20%, #fff); }
+.my-shift:hover { background: color-mix(in srgb, var(--edge) 34%, #fff); }
+.my-shift b, .my-shift span { display: block; }
+
 /* ── Calendrier des gardes ───────────── */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
 .toolbar > input { width: 160px; }
 .toolbar > select { width: 210px; }
 .week-nav { display: flex; gap: 6px; }
 .segmented { display: flex; margin-left: auto; padding: 4px; background: #dfe1ee; border-radius: 99px; }
+.team-toggle { width: fit-content; margin: 0 0 16px; }
 .segmented button { padding: 6px 16px; border: 0; border-radius: 99px; background: none; cursor: pointer; }
 .segmented button[aria-pressed=true] { background: #fff; font-weight: 500; }
 
@@ -288,6 +308,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--brand-soft)
 
   .hero { grid-template-columns: 1fr; gap: 24px; padding: 24px 20px; border-radius: 24px; }
   .facts { gap: 12px 24px; }
+  .my-week ol { grid-template-columns: 1fr; }
+  .my-week li { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; min-height: 0; padding: 8px 12px; }
+  .my-week li > :nth-child(n+3) { grid-column: 2; }
   .card { padding: 18px; }
   .page-title { font-size: 23px; }
   .grid-form { grid-template-columns: 1fr; }
@@ -312,7 +335,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--brand-soft)
 
   /* Calendrier : un jour à la fois, choisi dans la bande de la semaine */
   .toolbar > input, .toolbar > select { flex: 1 1 150px; width: auto; min-width: 0; }
-  .segmented { margin-left: 0; width: 100%; }
+  .segmented, .team-toggle { margin-left: 0; width: 100%; }
   .segmented button { flex: 1; }
   .calendar { overflow: visible; }
   .cal-row { display: block; min-width: 0; padding: 12px 16px; }

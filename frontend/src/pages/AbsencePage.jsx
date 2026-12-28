@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import api from '../api/client';
 import ConflictAlert from '../components/ConflictAlert';
 import { useAuth } from '../hooks/useAuth';
+import TeamToggle from '../components/TeamToggle';
+import { useTeam } from '../hooks/useTeam';
 
 const fmtDate = (d) => {
   if (!d) return '';
@@ -94,6 +96,8 @@ function AbsenceModal({ onClose, onSaved }) {
 }
 
 export default function AbsencePage() {
+  const scope = useTeam();
+  const { query } = scope;
   const { isManager } = useAuth();
   const [modal, setModal]         = useState(false);
   const [staffFilter, setStaff]   = useState('');
@@ -111,12 +115,12 @@ export default function AbsencePage() {
 
   const load = () => {
     setLoading(true); setError(null);
-    api.get('/absences/?page_size=1000')
+    api.get(`/absences/?page_size=1000${query}`)
       .then(r => { setItems(r.data.results || r.data || []); setLoading(false); })
       .catch(e => { setError(e.message); setLoading(false); });
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [query]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = items.filter(a =>
     !staffFilter || a.staff_name?.toLowerCase().includes(staffFilter.toLowerCase())
@@ -170,7 +174,7 @@ export default function AbsencePage() {
 
       <div className="page-header">
         <div>
-          <div className="page-title">Absences</div>
+          <div className="page-title">{isManager ? 'Absences' : 'Mes absences'}</div>
           <div className="page-sub">
             <span className="badge badge-red" style={{marginRight:8}}>{active.length} en cours</span>
             {filtered.length} au total
@@ -178,6 +182,7 @@ export default function AbsencePage() {
         </div>
         {isManager && <button className="btn btn-primary" onClick={()=>setModal(true)}>+ Déclarer une absence</button>}
       </div>
+      <TeamToggle {...scope}/>
 
       <div className="card" style={{marginBottom:16}}>
         <input placeholder="Filtrer par soignant…" value={staffFilter} onChange={e=>setStaff(e.target.value)}/>

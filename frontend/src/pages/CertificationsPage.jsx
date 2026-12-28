@@ -4,6 +4,8 @@ import api from '../api/client';
 import { refApi, staffCertsApi } from '../api/endpoints';
 import MoreRows from '../components/MoreRows';
 import { useAuth } from '../hooks/useAuth';
+import TeamToggle from '../components/TeamToggle';
+import { useTeam } from '../hooks/useTeam';
 
 const fmtDate = (d) => {
   if(!d) return '—';
@@ -110,6 +112,8 @@ function CertModal({ renew, onClose, onSaved }) {
 }
 
 export default function CertificationsPage() {
+  const scope = useTeam();
+  const { query } = scope;
   const [limit, setLimit] = useState(50);
   const { isManager } = useAuth();
   const [modal, setModal] = useState(null);   // 'new' ou la certification à renouveler
@@ -122,14 +126,14 @@ export default function CertificationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const load = useCallback(() => Promise.all([refApi.certifs(), staffCertsApi.list()])
+  const load = useCallback(() => Promise.all([refApi.certifs(), staffCertsApi.list(query)])
     .then(([ref, owned]) => {
       setCerts(ref.data.results || ref.data || []);
       setStaffCerts(owned.data.results || owned.data || []);
       setError(null);
     })
     .catch(e => setError(e.message))
-    .finally(() => setLoading(false)), []);
+    .finally(() => setLoading(false)), [query]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -167,6 +171,7 @@ export default function CertificationsPage() {
       </div>
 
       {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <TeamToggle {...scope}/>
 
       <div className="card" style={{marginBottom:16, display:'grid', gridTemplateColumns:'2fr 1fr', gap:12}}>
         <input aria-label="Rechercher" placeholder="Rechercher un soignant ou une certification…"

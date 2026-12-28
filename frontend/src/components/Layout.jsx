@@ -12,7 +12,7 @@ const NAV = [
   { to: '/certifications', icon: 'badge', label: 'Certifications' },
   ...(isDemo ? [] : [{ to: '/formations', icon: 'book', label: 'Formations' }]),
   { to: '/gardes',      icon: 'calendar', label: 'Gardes' },
-  { to: '/affectations',icon: 'link', label: 'Affectations' },
+  { to: '/affectations',icon: 'link', label: 'Affectations', access: 'manager' },
   { to: '/absences',    icon: 'away', label: 'Absences' },
   { to: '/planning',    icon: 'spark', label: 'Auto-planning', access: 'manager' },
   ...(isDemo ? [] : [{ to: '/comptes', icon: 'key', label: 'Comptes', access: 'admin' }]),

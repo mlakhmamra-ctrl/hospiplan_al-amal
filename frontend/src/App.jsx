@@ -20,7 +20,7 @@ function AppRoutes() {
       <Route path="/"              element={<Dashboard />} />
       <Route path="/certifications" element={<CertificationsPage />} />
       <Route path="/gardes"        element={<ShiftsPage />} />
-      <Route path="/affectations"  element={<AssignmentPage />} />
+      {isManager && <Route path="/affectations"  element={<AssignmentPage />} />}
       <Route path="/absences"      element={<AbsencePage />} />
       {!isDemo && <Route path="/formations" element={<TrainingsPage />} />}
       {!isDemo && <Route path="/attestations/:id" element={<AttestationPage />} />}

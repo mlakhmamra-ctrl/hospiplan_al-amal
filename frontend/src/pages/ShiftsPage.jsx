@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
-import { assignmentsApi, refApi } from '../api/endpoints';
+import { refApi } from '../api/endpoints';
 import Icon from '../components/Icon';
 import ShiftCalendar from '../components/ShiftCalendar';
 import { useAuth } from '../hooks/useAuth';
 import { addDays, dateTime, dayLabel, isoDay, mondayOf, parseDay, PERIODS } from '../lib/dates';
+
+const MINE = 'mes-gardes';
 
 function ShiftModal({ onClose, onSaved }) {
   const [units, setUnits]   = useState([]);
@@ -113,36 +115,41 @@ export default function ShiftsPage() {
 
   // La semaine, le service et la vue sont dans l'adresse : on peut les partager
   const day = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date')) ? params.get('date') : isoDay(new Date());
-  const service = params.get('service') || '';
+  // Au départ : ses propres gardes pour un soignant, son service pour un cadre
+  const home = isManager ? (user.services?.length === 1 ? user.services[0] : '') : MINE;
+  const service = params.get('service') ?? home;
   const list = params.get('vue') === 'liste';
   const from = isoDay(mondayOf(parseDay(day)));
   const to = isoDay(addDays(parseDay(from), 6));
   const update = (changes) => setParams(p => {
-    for (const [k, v] of Object.entries(changes)) { if (v) p.set(k, v); else p.delete(k); }
+    for (const [k, v] of Object.entries(changes)) { if (v || k === 'service') p.set(k, v); else p.delete(k); }
     return p;
   }, { replace: true });
   const move = (n) => update({ date: isoDay(addDays(parseDay(day), n)) });
 
   useEffect(() => {
     let ignore = false;
-    api.get('/shifts/', { params: { from_date: from, to_date: to, service: service || undefined } })
+    const filter = service === MINE ? { staff: user.staff } : { service: service || undefined };
+    api.get('/shifts/', { params: { from_date: from, to_date: to, ...filter } })
       .then(r => {
         if (ignore) return;
         setItems((r.data.results || r.data).filter(s =>
-          s.start_datetime.slice(0, 10) >= from && s.start_datetime.slice(0, 10) <= to && (!service || s.service_name === service)));
+          s.start_datetime.slice(0, 10) >= from && s.start_datetime.slice(0, 10) <= to && (!service || service === MINE || s.service_name === service)));
         setError(null);
       })
       .catch(e => { if (!ignore) setError(e.message); });
     return () => { ignore = true; };
-  }, [from, to, service, version]);
+  }, [from, to, service, version, user.staff]);
 
   useEffect(() => {
     refApi.services().then(r => setUnits(r.data.results || r.data)).catch(() => {});
-    if (user.staff) {
-      assignmentsApi.list({ staff: user.staff })
-        .then(r => setMine(new Set((r.data.results || r.data).map(a => a.shift)))).catch(() => {});
-    }
-  }, [user.staff]);
+  }, []);
+
+  useEffect(() => {
+    if (!user.staff) return;
+    api.get('/shifts/', { params: { from_date: from, to_date: to, staff: user.staff } })
+      .then(r => setMine(new Set((r.data.results || r.data).map(s => s.id)))).catch(() => {});
+  }, [from, to, user.staff]);
 
   const remove = async (id) => {
     if (!confirm('Supprimer ce poste de garde ?')) return;
@@ -159,10 +166,10 @@ export default function ShiftsPage() {
 
       <div className="page-header">
         <div>
-          <div className="page-title">Gardes</div>
+          <div className="page-title">{service === MINE ? 'Mes gardes' : 'Gardes'}</div>
           <div className="page-sub">
             Du {dayLabel(monday, { day: 'numeric', month: 'long' })} au {dayLabel(parseDay(to), { day: 'numeric', month: 'long', year: 'numeric' })}
-            {items && ` · ${items.length} gardes, ${missing} à couvrir`}
+            {items && ` · ${items.length} ${items.length > 1 ? 'gardes' : 'garde'}${isManager ? `, ${missing} à couvrir` : ''}`}
           </div>
         </div>
         {isManager && <button className="btn btn-primary" onClick={() => setModal(true)}>+ Nouvelle garde</button>}
@@ -176,6 +183,7 @@ export default function ShiftsPage() {
         </div>
         <input type="date" aria-label="Aller à une date" value={day} onChange={e => e.target.value && update({ date: e.target.value })}/>
         <select aria-label="Service" value={service} onChange={e => update({ service: e.target.value })}>
+          {!isManager && <option value={MINE}>Mes gardes</option>}
           <option value="">Tous les services</option>
           {units.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
         </select>

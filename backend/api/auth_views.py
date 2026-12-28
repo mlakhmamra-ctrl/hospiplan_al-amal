@@ -12,7 +12,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from .models import Account, Staff
-from .permissions import ADMIN, ALL_ROLES, SOIGNANT, get_role
+from .permissions import ADMIN, ALL_ROLES, SOIGNANT, get_role, managed_services
 
 User = get_user_model()
 
@@ -28,6 +28,7 @@ def describe(user):
         'role': role,
         'staff': staff.id if staff else None,
         'staff_name': str(staff) if staff else None,
+        'services': [s.name for s in managed_services(user)],
     }
 
 

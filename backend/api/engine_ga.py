@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError
 
 from .models import Staff, Shift, ShiftAssignment, Absence, StaffCertification, ShiftRequiredCertification, CertificationDependency, Rule, Preference
 from .constraints import (
-    _get_rule_value, check_all_hard_constraints, hard_preference_violation, required_rest_hours,
+    _get_rule_value, check_all_hard_constraints, hard_preference_violation, on_days, required_rest_hours,
 )
 from .soft_constraints import evaluate_fitness
 
@@ -90,7 +90,7 @@ class HospiGA:
 
         # Charger les gardes et leurs besoins
         self.shifts = list(Shift.objects.filter(
-            start_datetime__date__range=(start_date, end_date)
+            **on_days('start_datetime', start_date, end_date)
         ).select_related('shift_type', 'care_unit__service').prefetch_related('assignments'))
         
         # Charger les certifs requises par garde
@@ -151,7 +151,7 @@ class HospiGA:
         margin_start = _week_start(start_date) - timedelta(days=7)
         margin_end = _week_start(end_date) + timedelta(days=13)
         nearby = {s.id: s for s in Shift.objects.filter(
-            start_datetime__date__range=(margin_start, margin_end)
+            **on_days('start_datetime', margin_start, margin_end)
         ).select_related('shift_type')}
         for staff_id, shift_id in ShiftAssignment.objects.filter(
             shift__in=nearby.keys(), staff__is_active=True

@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.models import Count, Q
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework import generics, status
 from rest_framework.decorators import api_view
 from rest_framework.pagination import PageNumberPagination
@@ -11,7 +12,7 @@ from rest_framework.response import Response
 from .models import (
     Staff, Role, ContractType, Contract,
     Certification, StaffCertification,
-    Service, CareUnit,
+    Service, CareUnit, StaffServiceAssignment,
     ShiftType, Shift, ShiftAssignment,
     AbsenceType, Absence, PatientLoad, StaffLoan, Rule, Enrollment,
 )
@@ -25,15 +26,30 @@ from .serializers import (
     AbsenceTypeSerializer, AbsenceSerializer,
     RuleSerializer,
 )
-from .constraints import check_all_hard_constraints, check_not_absent
-from .permissions import MANAGERS, visible_to
+from .constraints import check_all_hard_constraints, check_not_absent, on_days
+from .permissions import MANAGERS, SOIGNANT, get_role, managed_services, visible_to
+
+
+def _team(service_ids):
+    """Soignants actifs affectés aujourd'hui à ces services."""
+    today = timezone.localdate()
+    return Staff.objects.filter(is_active=True, pk__in=StaffServiceAssignment.objects.filter(
+        Q(end_date__isnull=True) | Q(end_date__gte=today),
+        service__in=service_ids, start_date__lte=today,
+    ).values('staff'))
+
+
+def _limit_to_team(request, queryset, field='staff__in'):
+    """Avec ?equipe=1, un cadre ne reçoit que les soignants de ses services."""
+    managed = [s.id for s in managed_services(request.user)] if request.query_params.get('equipe') else []
+    return queryset.filter(**{field: _team(managed)}) if managed else queryset
 
 
 class StaffListCreate(generics.ListCreateAPIView):
     read_roles = MANAGERS
 
     def get_queryset(self):
-        qs = Staff.objects.all()
+        qs = _limit_to_team(self.request, Staff.objects.all(), 'pk__in')
         is_active = self.request.query_params.get('is_active')
         if is_active is not None:
             qs = qs.filter(is_active=is_active.lower() == 'true')
@@ -75,12 +91,15 @@ class ShiftListCreate(generics.ListCreateAPIView):
         service = self.request.query_params.get('service')
         if service:
             qs = qs.filter(care_unit__service__name__icontains=service)
+        if staff_id := self.request.query_params.get('staff'):
+            # Sous-requête : une jointure fausserait le nombre d'affectés
+            qs = qs.filter(pk__in=ShiftAssignment.objects.filter(staff_id=staff_id).values('shift'))
         from_date = self.request.query_params.get('from_date')
         to_date   = self.request.query_params.get('to_date')
         if from_date:
-            qs = qs.filter(start_datetime__date__gte=from_date)
+            qs = qs.filter(**on_days('start_datetime', first=parse_date(from_date)))
         if to_date:
-            qs = qs.filter(start_datetime__date__lte=to_date)
+            qs = qs.filter(**on_days('start_datetime', last=parse_date(to_date)))
         return qs
 
     def get_serializer_class(self):
@@ -168,7 +187,7 @@ def absence_conflicts(absence):
     end = absence.actual_end_date or absence.expected_end_date
     assignments = ShiftAssignment.objects.filter(
         staff=absence.staff_id,
-        shift__start_datetime__date__range=(absence.start_date, end),
+        **on_days('shift__start_datetime', absence.start_date, end),
     ).select_related('shift__care_unit__service', 'shift__shift_type').order_by('shift__start_datetime')
     return [
         {'assignment': a.id, 'shift': a.shift_id, 'shift_info': str(a.shift)} for a in assignments
@@ -201,7 +220,7 @@ class AbsenceListCreate(AbsenceConflictsMixin, generics.ListCreateAPIView):
         qs = visible_to(self.request.user, Absence.objects.select_related('staff', 'absence_type'))
         if staff_id := self.request.query_params.get('staff'):
             qs = qs.filter(staff_id=staff_id)
-        return qs
+        return _limit_to_team(self.request, qs)
 
 
 class AbsenceRetrieveUpdateDestroy(AbsenceConflictsMixin, generics.RetrieveUpdateDestroyAPIView):
@@ -268,89 +287,136 @@ def _wall_clock(value):
     return timezone.localtime(value).replace(tzinfo=None) if timezone.is_aware(value) else value
 
 
-def _staff_by_hour(day):
+def _staff_by_hour(day, shifts):
     """Nombre de soignants en poste pour chacune des 24 heures de la journée."""
     midnight = datetime.combine(day, time())
-    shifts = [
+    rows = [
         (_wall_clock(s.start_datetime), _wall_clock(s.end_datetime), s.assigned)
-        for s in Shift.objects.filter(
-            start_datetime__date__range=(day - timedelta(days=1), day)
-        ).annotate(assigned=Count('assignments'))
+        for s in shifts.filter(**on_days('start_datetime', day - timedelta(days=1), day))
     ]
     return [
-        sum(n for start, end, n in shifts
+        sum(n for start, end, n in rows
             if start < midnight + timedelta(hours=h + 1) and end > midnight + timedelta(hours=h))
         for h in range(24)
     ]
 
 
-@api_view(['GET'])
-def dashboard(request):
-    today = timezone.localdate()
-    last_day = today + timedelta(days=6)
+def _describe_shift(shift):
+    return {
+        'id': shift.id,
+        'service': shift.care_unit.service.name,
+        'care_unit': shift.care_unit.name,
+        'shift_type': shift.shift_type.name,
+        'is_night': shift.shift_type.night_shift,
+        'start': _wall_clock(shift.start_datetime),
+        'end': _wall_clock(shift.end_datetime),
+    }
 
-    absent_today = Absence.objects.filter(start_date__lte=today).filter(
+
+def _to_follow(certifications, enrollments, today):
+    """Compteurs du bloc « À suivre »."""
+    return {
+        'certifications_expired': certifications.filter(expiration_date__lte=today).count(),
+        'certifications_soon':    certifications.filter(
+            expiration_date__gt=today, expiration_date__lte=today + timedelta(days=60)).count(),
+        'training_requests':      enrollments.filter(
+            status=Enrollment.REQUESTED, session__status='planned').count(),
+    }
+
+
+def _personal_dashboard(user, today):
+    """Accueil d'un soignant : uniquement ce qui le concerne."""
+    staff_id = user.account.staff_id
+    now = timezone.localtime().replace(tzinfo=None)
+    shifts = list(Shift.objects.filter(
+        assignments__staff=staff_id,
+        **on_days('start_datetime', today - timedelta(days=1), today + timedelta(days=30)),
+    ).select_related('care_unit__service', 'shift_type').order_by('start_datetime', 'id'))
+    mine = [_describe_shift(s) for s in shifts]
+    upcoming = [s for s in mine if s['end'] > now]
+    week = [s for s in mine if today <= s['start'].date() <= today + timedelta(days=6)]
+    team = Staff.objects.filter(assignments__shift=upcoming[0]['id']).exclude(
+        pk=staff_id).order_by('last_name', 'first_name') if upcoming else []
+    absences = Absence.objects.filter(staff=staff_id).filter(
         Q(actual_end_date__gte=today) |
         Q(actual_end_date__isnull=True, expected_end_date__gte=today)
-    ).values('staff').distinct().count()
+    ).select_related('absence_type').order_by('start_date')
+    return {
+        'scope':       'personal',
+        'today':       today,
+        'week':        [today + timedelta(days=n) for n in range(7)],
+        'week_shifts': week,
+        'week_hours':  round(sum((s['end'] - s['start']).total_seconds() for s in week) / 3600, 1),
+        'my_shifts':   upcoming[:5],
+        'month_count': len(upcoming),
+        'team':        [str(s) for s in team],
+        'absences':    [{
+            'id': a.id, 'type': a.absence_type.name, 'start': a.start_date,
+            'end': a.actual_end_date or a.expected_end_date,
+        } for a in absences[:3]],
+        **_to_follow(StaffCertification.objects.filter(staff=staff_id),
+                     Enrollment.objects.filter(staff=staff_id), today),
+    }
+
+
+@api_view(['GET'])
+def dashboard(request):
+    """Tout l'hôpital pour l'administrateur, ses services pour un cadre, ses gardes pour un soignant."""
+    today = timezone.localdate()
+    if get_role(request.user) == SOIGNANT:
+        return Response(_personal_dashboard(request.user, today))
+
+    last_day = today + timedelta(days=6)
+    services = Service.objects.order_by('-criticality_level', 'name')
+    staff = Staff.objects.filter(is_active=True)
+    managed = [s.id for s in managed_services(request.user)]
+    if managed:
+        services = services.filter(pk__in=managed)
+        staff = _team(managed)
+
+    absences = Absence.objects.filter(staff__in=staff, start_date__lte=today).filter(
+        Q(actual_end_date__gte=today) |
+        Q(actual_end_date__isnull=True, expected_end_date__gte=today)
+    )
+    shifts = Shift.objects.filter(
+        care_unit__service__in=services.order_by()).annotate(assigned=Count('assignments'))
 
     coverage = {today + timedelta(days=n): {'total': 0, 'uncovered': 0} for n in range(7)}
+    by_service = {s.id: {
+        'id': s.id, 'name': s.name, 'criticality_level': s.criticality_level, 'total': 0, 'uncovered': 0,
+    } for s in services}
     uncovered = []
-    for shift in Shift.objects.filter(
-        start_datetime__date__range=(today, last_day)
-    ).annotate(assigned=Count('assignments')).select_related(
-        'care_unit__service', 'shift_type'
-    ).order_by('start_datetime', 'id'):
-        start = _wall_clock(shift.start_datetime)
-        day = coverage.get(start.date())
+    for shift in shifts.filter(
+        **on_days('start_datetime', today, last_day)
+    ).select_related('care_unit__service', 'shift_type').order_by('start_datetime', 'id'):
+        day = coverage.get(_wall_clock(shift.start_datetime).date())
         if day is None:
             continue
+        service = by_service[shift.care_unit.service_id]
         day['total'] += 1
+        service['total'] += 1
         if shift.assigned < shift.min_staff:
             day['uncovered'] += 1
-            uncovered.append({
-                'id': shift.id,
-                'service': shift.care_unit.service.name,
-                'care_unit': shift.care_unit.name,
-                'shift_type': shift.shift_type.name,
-                'is_night': shift.shift_type.night_shift,
-                'start': start,
-                'missing': shift.min_staff - shift.assigned,
-            })
-
-    certifications = visible_to(request.user, StaffCertification.objects.filter(staff__is_active=True))
-    account = getattr(request.user, 'account', None)
-    my_shifts = []
-    if account and account.staff_id:
-        my_shifts = [{
-            'id': a.shift_id,
-            'service': a.shift.care_unit.service.name,
-            'care_unit': a.shift.care_unit.name,
-            'shift_type': a.shift.shift_type.name,
-            'is_night': a.shift.shift_type.night_shift,
-            'start': _wall_clock(a.shift.start_datetime),
-            'end': _wall_clock(a.shift.end_datetime),
-        } for a in ShiftAssignment.objects.filter(
-            staff=account.staff_id, shift__start_datetime__date__gte=today,
-        ).select_related('shift__care_unit__service', 'shift__shift_type').order_by('shift__start_datetime')[:5]]
+            service['uncovered'] += 1
+            uncovered.append({**_describe_shift(shift), 'missing': shift.min_staff - shift.assigned})
 
     return Response({
+        'scope':                   'service' if managed else 'hospital',
         'today':                   today,
-        'total_staff_actif':       Staff.objects.filter(is_active=True).count(),
-        'absents_aujourd_hui':     absent_today,
+        'total_staff_actif':       staff.count(),
+        'absents_aujourd_hui':     absences.values('staff').distinct().count(),
+        'absent_staff':            [{
+            'id': a.id, 'name': str(a.staff), 'type': a.absence_type.name,
+            'end': a.actual_end_date or a.expected_end_date,
+        } for a in absences.select_related('staff', 'absence_type').order_by('expected_end_date', 'id')[:6]],
         'gardes_cette_semaine':    sum(d['total'] for d in coverage.values()),
         'gardes_non_couvertes_7j': len(uncovered),
-        'services':                list(Service.objects.order_by('-criticality_level', 'name')
-                                        .values('id', 'name', 'criticality_level')),
-        'staff_by_hour':           _staff_by_hour(today),
+        'services':                list(by_service.values()),
+        'staff_by_hour':           _staff_by_hour(today, shifts),
         'coverage':                [{'date': d, **c} for d, c in coverage.items()],
         'uncovered':               uncovered[:6],
-        'certifications_expired':  certifications.filter(expiration_date__lte=today).count(),
-        'certifications_soon':     certifications.filter(
-            expiration_date__gt=today, expiration_date__lte=today + timedelta(days=60)).count(),
-        'training_requests':       visible_to(request.user, Enrollment.objects.filter(
-            status=Enrollment.REQUESTED, session__status='planned')).count(),
-        'my_shifts':               my_shifts,
+        **_to_follow(StaffCertification.objects.filter(staff__in=staff),
+                     Enrollment.objects.filter(staff__in=staff), today),
     })
 
 
@@ -426,9 +492,9 @@ class StaffCertificationListCreate(generics.ListCreateAPIView):
     pagination_class = CertificationPagination
 
     def get_queryset(self):
-        return visible_to(
+        return _limit_to_team(self.request, visible_to(
             self.request.user, StaffCertification.objects.select_related('staff', 'certification')
-        ).order_by('staff__last_name', 'staff__first_name', 'certification__name', 'id')
+        )).order_by('staff__last_name', 'staff__first_name', 'certification__name', 'id')
     
     def get_serializer_class(self):
         if self.request.method == 'POST':
