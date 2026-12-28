@@ -15,7 +15,6 @@ urlpatterns = [
     path('staff/<int:pk>/',     views.StaffRetrieveUpdateDestroy.as_view(), name='staff-detail'),
     path('shifts/',             views.ShiftListCreate.as_view(),            name='shift-list'),
     path('shifts/<int:pk>/',    views.ShiftRetrieveUpdateDestroy.as_view(), name='shift-detail'),
-    path('shifts/<int:pk>/candidates/', views.shift_candidates,          name='shift-candidates'),
     path('assignments/',        views.ShiftAssignmentListCreate.as_view(),  name='assignment-list'),
     path('assignments/<int:pk>/',views.ShiftAssignmentDestroy.as_view(),   name='assignment-detail'),
     path('absences/',           views.AbsenceListCreate.as_view(),          name='absence-list'),

@@ -3,7 +3,6 @@ from datetime import date, datetime, time, timedelta
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.models import Count, Q
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework import generics, status
@@ -380,36 +379,6 @@ def _scope(user):
     if managed:
         return services.filter(pk__in=managed), _team(managed), True
     return services, Staff.objects.filter(is_active=True), False
-
-
-@api_view(['GET'])
-def shift_candidates(request, pk):
-    """Jusqu'à 6 collègues du service qui peuvent vraiment prendre cette garde, les moins chargés d'abord."""
-    services, _, _ = _scope(request.user)
-    shift = get_object_or_404(
-        Shift.objects.select_related('shift_type', 'care_unit__service'), pk=pk, care_unit__service__in=services)
-    day = shift.start_datetime.date()
-    monday = day - timedelta(days=day.weekday())
-    busy = Counter(ShiftAssignment.objects.filter(
-        **on_days('shift__start_datetime', monday, monday + timedelta(days=6))).values_list('staff', flat=True))
-    team = _team([shift.care_unit.service_id]).exclude(assignments__shift=shift)
-
-    free = []
-    for person in sorted(team, key=lambda s: (busy[s.id], s.last_name, s.first_name)):
-        try:
-            check_all_hard_constraints(person, shift)
-        except ValidationError:
-            continue
-        free.append(person)
-        if len(free) == 6:
-            break
-    roles = {}
-    for r in StaffRole.objects.filter(staff__in=free).select_related('role').order_by('role__name'):
-        roles.setdefault(r.staff_id, r.role.name)
-    return Response([{'id': s.id, 'name': str(s), 'role': roles.get(s.id, '')} for s in free])
-
-
-shift_candidates.cls.read_roles = MANAGERS
 
 
 @api_view(['GET'])

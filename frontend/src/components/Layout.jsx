@@ -10,11 +10,10 @@ import Person from './Person';
 import './Layout.css';
 
 const NAV = [
-  { to: '/',            icon: 'home', label: 'Accueil', group: 'Planning' },
+  { to: '/',            icon: 'home', label: 'Tableau de bord', group: 'Planning' },
   { to: '/gardes',      icon: 'calendar', label: 'Gardes', group: 'Planning' },
   { to: '/affectations',icon: 'link', label: 'Affectations', group: 'Planning', access: 'manager' },
-  { to: '/planning',    icon: 'spark', label: 'Remplissage automatique', group: 'Planning', access: 'manager' },
-  { to: '/chiffres',    icon: 'chart', label: 'Chiffres', group: 'Planning', access: 'manager' },
+  { to: '/planning',    icon: 'spark', label: 'Auto-planning', group: 'Planning', access: 'manager' },
   { to: '/soignants',   icon: 'people', label: 'Soignants', group: 'Équipe', access: 'manager' },
   { to: '/absences',    icon: 'away', label: 'Absences', group: 'Équipe' },
   { to: '/certifications', icon: 'badge', label: 'Certifications', group: 'Équipe' },
@@ -105,7 +104,7 @@ export default function Layout({ children }) {
         <main className="hp-main">{children}</main>
       </div>
       <nav className="hp-tabs" aria-label="Accès rapide">
-        {items.filter(i => tabs.includes(i.to)).map(i => link(i))}
+        {items.filter(i => tabs.includes(i.to)).map(i => link({ ...i, label: i.to === '/' ? 'Accueil' : i.label }))}
         <button className="hp-nav-item" onClick={() => setMenuOpen(o => !o)} aria-expanded={menuOpen} aria-controls="menu">
           <Icon name={menuOpen ? 'close' : 'menu'}/><span>Menu</span>
         </button>

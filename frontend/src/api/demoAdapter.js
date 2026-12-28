@@ -101,12 +101,6 @@ const dataFor = (path, params) => {
   if (path.startsWith('/dashboard')) return dashboard();
   if (path.startsWith('/staff-certifications')) return staffCertifications;
   if (path.startsWith('/staff')) return staff;
-  if (/^\/shifts\/\d+\/candidates/.test(path)) {
-    const shift = shifts.find(s => s.id === Number(path.split('/')[2]));
-    const taken = assignments.filter(a => a.shift === shift.id).map(a => a.staff);
-    return staff.filter(s => s.is_active && s.service === shift.service_name && !taken.includes(s.id)).slice(0, 6)
-      .map(s => ({ id: s.id, name: `${s.first_name} ${s.last_name}`, role: s.roles[0] }));
-  }
   if (path.startsWith('/shifts')) return shifts;
   if (path.startsWith('/assignments')) return assignments;
   if (path.startsWith('/absences')) return absences;

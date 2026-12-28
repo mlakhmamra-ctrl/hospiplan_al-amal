@@ -45,7 +45,7 @@ export default function PlanningPage() {
     <div>
       <div className="page-header">
         <div>
-          <div className="page-title">Remplissage automatique</div>
+          <div className="page-title">Auto-planning</div>
           <div className="page-sub">Génération optimisée par algorithme génétique</div>
         </div>
       </div>
