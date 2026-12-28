@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -355,7 +356,7 @@ class Rule(models.Model):
 
 
 class Account(models.Model):
-    """Rôle applicatif d'un utilisateur (seule table métier gérée par les migrations Django)."""
+    """Rôle applicatif d'un utilisateur (table gérée par les migrations Django)."""
     ADMIN = 'admin'
     CADRE = 'cadre'
     SOIGNANT = 'soignant'
@@ -376,3 +377,75 @@ class Account(models.Model):
 
     def __str__(self):
         return f"{self.user} ({self.get_role_display()})"
+
+
+# ─── Formations (tables gérées par les migrations Django) ───────
+# db_constraint=False vers les tables du fichier SQL : elles peuvent être créées après.
+
+class Training(models.Model):
+    title           = models.CharField(max_length=150, unique=True)
+    description     = models.TextField(blank=True)
+    certification   = models.ForeignKey(Certification, null=True, blank=True,
+                                        on_delete=models.SET_NULL, db_constraint=False,
+                                        related_name='trainings')
+    # Durée de validité de la certification délivrée (vide = permanente)
+    validity_months = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(600)])
+
+    class Meta:
+        db_table = 'training'
+
+    def __str__(self):
+        return self.title
+
+
+class TrainingSession(models.Model):
+    PLANNED = 'planned'
+    COMPLETED = 'completed'
+    CANCELLED = 'cancelled'
+    STATUS_CHOICES = [(PLANNED, 'Planifiée'), (COMPLETED, 'Terminée'), (CANCELLED, 'Annulée')]
+
+    training   = models.ForeignKey(Training, on_delete=models.PROTECT, related_name='sessions')
+    start_date = models.DateField()
+    end_date   = models.DateField()
+    location   = models.CharField(max_length=150, blank=True)
+    trainer    = models.CharField(max_length=150, blank=True)
+    capacity   = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    status     = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PLANNED)
+
+    class Meta:
+        db_table = 'training_session'
+
+    def __str__(self):
+        return f"{self.training} ({self.start_date:%d/%m/%Y})"
+
+
+class Enrollment(models.Model):
+    REQUESTED = 'requested'
+    CONFIRMED = 'confirmed'
+    REFUSED = 'refused'
+    ATTENDED = 'attended'
+    MISSED = 'missed'
+    STATUS_CHOICES = [
+        (REQUESTED, 'Demandée'), (CONFIRMED, 'Confirmée'), (REFUSED, 'Refusée'),
+        (ATTENDED, 'Présent'), (MISSED, 'Absent'),
+    ]
+
+    session = models.ForeignKey(TrainingSession, on_delete=models.CASCADE, related_name='enrollments')
+    staff   = models.ForeignKey(Staff, on_delete=models.CASCADE, db_constraint=False,
+                                related_name='enrollments')
+    status  = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    # Absence « Formation » qui rend le soignant indisponible pour le planning
+    absence = models.OneToOneField(Absence, null=True, blank=True, on_delete=models.SET_NULL,
+                                   db_constraint=False, related_name='enrollment')
+    attestation_number = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    attested_on        = models.DateField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'training_enrollment'
+        constraints = [
+            models.UniqueConstraint(fields=['session', 'staff'], name='unique_enrollment'),
+        ]
+
+    def __str__(self):
+        return f"{self.staff} → {self.session}"

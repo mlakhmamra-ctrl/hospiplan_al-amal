@@ -48,6 +48,9 @@ python manage.py runserver
 | PATCH/DELETE | `/api/staff-certifications/<id>/` | Renouveler / retirer |
 | GET, POST | `/api/auth/me/`, `/api/auth/login/`, `/api/auth/logout/`, `/api/auth/password/` | Session et mot de passe |
 | GET/POST/PATCH | `/api/accounts/` | Comptes (administrateur) |
+| GET/POST/PATCH/DELETE | `/api/trainings/` | Catalogue de formations |
+| GET/POST/PATCH | `/api/training-sessions/` | Sessions ; `<id>/cancel/` et `<id>/complete/` en POST |
+| GET/POST/DELETE | `/api/enrollments/` | Inscriptions ; `<id>/confirm/`, `<id>/refuse/` en POST, `<id>/attestation/` en GET |
 | GET | `/api/health/` | État du service (public) |
 
 Toutes les routes sauf `auth` et `health` exigent une connexion. Les droits par rôle sont définis dans `api/permissions.py`.

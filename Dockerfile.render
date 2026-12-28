@@ -3,7 +3,8 @@ WORKDIR /frontend
 COPY frontend/package*.json ./
 RUN npm ci --silent
 COPY frontend/ ./
-RUN npm run build
+# Django (WhiteNoise) sert l'interface compilée sous /static/
+RUN VITE_BASE=/static/ npm run build
 
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

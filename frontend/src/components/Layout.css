@@ -151,3 +151,21 @@ input:focus, select:focus, textarea:focus { border-color: var(--teal); }
 .form-label { display: block; font-size: 12px; font-weight: 600;
   color: #6b7a8d; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 5px; }
 .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+
+/* ── Attestation ─────────────────────── */
+.attestation {
+  background: #fff; max-width: 780px; padding: 56px; text-align: center;
+  border: 1px solid #d4dae2; line-height: 1.7;
+}
+.attestation h1 { font-size: 28px; margin: 28px 0; }
+.attestation p { margin: 8px 0; }
+.attestation-name  { font-size: 24px; font-weight: 600; }
+.attestation-title { font-size: 19px; font-weight: 600; }
+.attestation footer { display: flex; justify-content: space-between; text-align: left; margin-top: 56px; min-height: 90px; font-size: 14px; }
+
+@media print {
+  .hp-sidebar, .no-print { display: none !important; }
+  .hp-main { padding: 0; }
+  .attestation { border: 0; max-width: none; }
+  body { background: #fff; }
+}

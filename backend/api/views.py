@@ -12,7 +12,7 @@ from .models import (
     Certification, StaffCertification,
     Service, CareUnit,
     ShiftType, Shift, ShiftAssignment,
-    AbsenceType, Absence, PatientLoad, StaffLoan, Rule,
+    AbsenceType, Absence, PatientLoad, StaffLoan, Rule, Enrollment,
 )
 from .serializers import (
     StaffListSerializer, StaffDetailSerializer, StaffWriteSerializer,
@@ -160,6 +160,18 @@ class ShiftAssignmentDestroy(generics.DestroyAPIView):
         return super().destroy(request, *args, **kwargs)
 
 
+def absence_conflicts(absence):
+    """Gardes déjà attribuées au soignant pendant son absence."""
+    end = absence.actual_end_date or absence.expected_end_date
+    assignments = ShiftAssignment.objects.filter(
+        staff=absence.staff_id,
+        shift__start_datetime__date__range=(absence.start_date, end),
+    ).select_related('shift__care_unit__service', 'shift__shift_type').order_by('shift__start_datetime')
+    return [
+        {'assignment': a.id, 'shift': a.shift_id, 'shift_info': str(a.shift)} for a in assignments
+    ]
+
+
 class AbsenceConflictsMixin:
     """
     Une absence est toujours enregistrée (une maladie ne se refuse pas), mais la
@@ -167,15 +179,7 @@ class AbsenceConflictsMixin:
     """
 
     def _with_conflicts(self, response):
-        absence = Absence.objects.get(pk=response.data['id'])
-        end = absence.actual_end_date or absence.expected_end_date
-        assignments = ShiftAssignment.objects.filter(
-            staff=absence.staff_id,
-            shift__start_datetime__date__range=(absence.start_date, end),
-        ).select_related('shift__care_unit__service', 'shift__shift_type').order_by('shift__start_datetime')
-        response.data['conflicts'] = [
-            {'assignment': a.id, 'shift': a.shift_id, 'shift_info': str(a.shift)} for a in assignments
-        ]
+        response.data['conflicts'] = absence_conflicts(Absence.objects.get(pk=response.data['id']))
         return response
 
     def create(self, request, *args, **kwargs):
@@ -203,6 +207,19 @@ class AbsenceRetrieveUpdateDestroy(AbsenceConflictsMixin, generics.RetrieveUpdat
 
     def get_queryset(self):
         return visible_to(self.request.user, Absence.objects.select_related('staff', 'absence_type'))
+
+    def _check_not_training(self, absence):
+        if Enrollment.objects.filter(absence=absence).exists():
+            raise SerializerError({
+                'detail': 'Cette absence est liée à une formation : modifiez-la depuis la page Formations.'})
+
+    def perform_update(self, serializer):
+        self._check_not_training(serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check_not_training(instance)
+        instance.delete()
 
 
 class RoleList(generics.ListAPIView):

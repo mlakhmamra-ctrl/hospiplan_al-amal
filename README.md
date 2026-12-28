@@ -41,8 +41,10 @@ Le moyen le plus simple de lancer le projet complet est d'utiliser **Docker Comp
     | Profil | Droits |
     |---|---|
     | Administrateur | Tout, y compris les comptes et les fiches soignants |
-    | Cadre de santé | Gardes, affectations, absences, certifications et auto-planning |
-    | Soignant | Consultation du planning, de ses absences et de ses certifications |
+    | Cadre de santé | Gardes, affectations, absences, certifications, formations et auto-planning |
+    | Soignant | Consultation du planning, de ses absences et de ses certifications ; demandes d'inscription et attestations de formation |
+
+    **Formations** : une inscription confirmée crée une absence « Formation » qui bloque le planning. À la clôture d'une session, les présents reçoivent une attestation et leur certification est attribuée ou renouvelée.
 
 5.  **Accès aux services** :
     - **Interface Web (Frontend)** : [http://localhost:5173](http://localhost:5173)

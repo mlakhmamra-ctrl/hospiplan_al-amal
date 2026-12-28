@@ -1,5 +1,5 @@
 from django.urls import path
-from . import auth_views, views
+from . import auth_views, training_views as training, views
 
 urlpatterns = [
     path('health/',             auth_views.HealthView.as_view(),            name='health'),
@@ -32,6 +32,18 @@ urlpatterns = [
     path('staff-certifications/',views.StaffCertificationListCreate.as_view(),name='staffcert-list'),
     path('staff-certifications/<int:pk>/',views.StaffCertificationUpdateDestroy.as_view(),name='staffcert-detail'),
     path('service-assignments/',views.ServiceAssignmentCreate.as_view(),    name='serviceassignment-create'),
+    # Formations
+    path('trainings/',                        training.TrainingListCreate.as_view(),   name='training-list'),
+    path('trainings/<int:pk>/',               training.TrainingDetail.as_view(),       name='training-detail'),
+    path('training-sessions/',                training.SessionListCreate.as_view(),    name='session-list'),
+    path('training-sessions/<int:pk>/',       training.SessionDetail.as_view(),        name='session-detail'),
+    path('training-sessions/<int:pk>/cancel/',   training.SessionCancel.as_view(),     name='session-cancel'),
+    path('training-sessions/<int:pk>/complete/', training.SessionComplete.as_view(),   name='session-complete'),
+    path('enrollments/',                      training.EnrollmentListCreate.as_view(), name='enrollment-list'),
+    path('enrollments/<int:pk>/',             training.EnrollmentDestroy.as_view(),    name='enrollment-detail'),
+    path('enrollments/<int:pk>/confirm/',     training.EnrollmentDecision.as_view(),   name='enrollment-confirm'),
+    path('enrollments/<int:pk>/refuse/',      training.EnrollmentDecision.as_view(accept=False), name='enrollment-refuse'),
+    path('enrollments/<int:pk>/attestation/', training.AttestationView.as_view(),      name='enrollment-attestation'),
     path('plannings/generate/', views.PlanningGenerateView.as_view(),       name='planning-generate'),
     path('plannings/save/',     views.PlanningSaveView.as_view(),           name='planning-save'),
     ]

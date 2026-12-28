@@ -20,6 +20,30 @@ export const staffCertsApi = {
   remove: (id)    => api.delete(`/staff-certifications/${id}/`),
 };
 
+export const trainingsApi = {
+  list:   ()      => api.get('/trainings/'),
+  create: (data)  => api.post('/trainings/', data),
+  update: (id, d) => api.patch(`/trainings/${id}/`, d),
+  remove: (id)    => api.delete(`/trainings/${id}/`),
+};
+
+export const sessionsApi = {
+  list:     ()            => api.get('/training-sessions/'),
+  create:   (data)        => api.post('/training-sessions/', data),
+  update:   (id, d)       => api.patch(`/training-sessions/${id}/`, d),
+  cancel:   (id)          => api.post(`/training-sessions/${id}/cancel/`),
+  complete: (id, present) => api.post(`/training-sessions/${id}/complete/`, { present }),
+};
+
+export const enrollmentsApi = {
+  list:        (session) => api.get('/enrollments/', { params: { session } }),
+  create:      (data)    => api.post('/enrollments/', data),
+  remove:      (id)      => api.delete(`/enrollments/${id}/`),
+  confirm:     (id)      => api.post(`/enrollments/${id}/confirm/`),
+  refuse:      (id)      => api.post(`/enrollments/${id}/refuse/`),
+  attestation: (id)      => api.get(`/enrollments/${id}/attestation/`),
+};
+
 export const staffApi = {
   list:   (params) => api.get('/staff/', { params }),
   get:    (id)     => api.get(`/staff/${id}/`),

@@ -9,6 +9,8 @@ import AbsencePage    from './pages/AbsencePage';
 import CertificationsPage from './pages/CertificationsPage';
 import PlanningPage from './pages/PlanningPage';
 import AccountsPage from './pages/AccountsPage';
+import TrainingsPage from './pages/TrainingsPage';
+import AttestationPage from './pages/AttestationPage';
 import { isDemo, useAuth } from './hooks/useAuth';
 
 function AppRoutes() {
@@ -20,6 +22,8 @@ function AppRoutes() {
       <Route path="/gardes"        element={<ShiftsPage />} />
       <Route path="/affectations"  element={<AssignmentPage />} />
       <Route path="/absences"      element={<AbsencePage />} />
+      {!isDemo && <Route path="/formations" element={<TrainingsPage />} />}
+      {!isDemo && <Route path="/attestations/:id" element={<AttestationPage />} />}
       {isManager && <Route path="/soignants" element={<StaffPage />} />}
       {isManager && <Route path="/planning"  element={<PlanningPage />} />}
       {isAdmin && !isDemo && <Route path="/comptes" element={<AccountsPage />} />}

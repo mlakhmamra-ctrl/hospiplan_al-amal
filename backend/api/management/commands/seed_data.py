@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from api.models import (
     CareUnit, Contract, ContractType, Role, Service, Shift, ShiftType,
-    Staff, StaffRole, StaffServiceAssignment,
+    Certification, Staff, StaffRole, StaffServiceAssignment, Training, TrainingSession,
 )
 
 SERVICE = 'Chirurgie'
@@ -62,6 +62,17 @@ class Command(BaseCommand):
             Contract.objects.create(
                 staff=staff, contract_type=cdi, start_date=hired, workload_percent=workload)
             StaffServiceAssignment.objects.create(staff=staff, service=service, start_date=hired)
+
+        certification, _ = Certification.objects.get_or_create(name='Réanimation Cardio-Pulmonaire (RCP)')
+        training, _ = Training.objects.get_or_create(
+            title='Recyclage RCP',
+            defaults={'description': 'Mise à jour des gestes de réanimation.',
+                      'certification': certification, 'validity_months': 24})
+        if not training.sessions.exists():
+            start = today + timedelta(days=30)
+            TrainingSession.objects.create(
+                training=training, start_date=start, end_date=start + timedelta(days=1),
+                location='Salle de formation', capacity=8)
 
         monday = today + timedelta(days=7 - today.weekday())
         new_shifts = 0

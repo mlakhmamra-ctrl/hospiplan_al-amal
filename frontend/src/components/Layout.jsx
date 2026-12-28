@@ -9,6 +9,7 @@ const NAV = [
   { to: '/',            icon: '⬡', label: 'Tableau de bord' },
   { to: '/soignants',   icon: '◈', label: 'Soignants', access: 'manager' },
   { to: '/certifications', icon: '★', label: 'Certifications' },
+  ...(isDemo ? [] : [{ to: '/formations', icon: '✎', label: 'Formations' }]),
   { to: '/gardes',      icon: '◷', label: 'Gardes' },
   { to: '/affectations',icon: '⊕', label: 'Affectations' },
   { to: '/absences',    icon: '◌', label: 'Absences' },
