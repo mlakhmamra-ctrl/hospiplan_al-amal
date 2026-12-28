@@ -55,6 +55,7 @@ export const staffApi = {
 export const shiftsApi = {
   list:   (params) => api.get('/shifts/', { params }),
   get:    (id)     => api.get(`/shifts/${id}/`),
+  candidates: (id) => api.get(`/shifts/${id}/candidates/`),
   create: (data)   => api.post('/shifts/', data),
   remove: (id)     => api.delete(`/shifts/${id}/`),
 };

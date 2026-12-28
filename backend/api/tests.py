@@ -590,6 +590,26 @@ class DashboardTests(PlanningTestCase):
         _, soignant = self.dashboard_of('soignant', self.a)
         self.assertEqual(soignant.get('/api/report/').status_code, 403)
 
+    def test_candidates_are_only_people_who_can_take_the_shift(self):
+        service = self.unit.service
+        other = Service.objects.create(name='Cardiologie', bed_capacity=5)
+        free, away, elsewhere = self.staff('Libre'), self.staff('Absente'), self.staff('Ailleurs')
+        for person, where in ((free, service), (away, service), (elsewhere, other)):
+            StaffServiceAssignment.objects.create(staff=person, service=where, start_date=date(2020, 1, 1))
+        StaffRole.objects.create(staff=free, role=Role.objects.create(name='IDE'))
+        day = self.empty.start_datetime.date()
+        Absence.objects.create(staff=away, absence_type=AbsenceType.objects.create(name='Maladie'),
+                               start_date=day, expected_end_date=day)
+        url = f'/api/shifts/{self.empty.id}/candidates/'
+        self.assertEqual(self.client.get(url).json(), [{'id': free.id, 'name': 'Libre Test', 'role': 'IDE'}])
+        ShiftAssignment.objects.create(shift=self.empty, staff=free)
+        self.assertEqual(self.client.get(url).json(), [])
+        # Un soignant n'y a pas accès, un cadre seulement dans ses services
+        self.assertEqual(self.dashboard_of('soignant', self.a)[1].get(url).status_code, 403)
+        other.manager = elsewhere
+        other.save()
+        self.assertEqual(self.dashboard_of('cadre', elsewhere)[1].get(url).status_code, 404)
+
     def test_cadre_without_service_sees_the_hospital(self):
         self.assertEqual(self.dashboard_of('cadre', None)[0]['scope'], 'hospital')
 

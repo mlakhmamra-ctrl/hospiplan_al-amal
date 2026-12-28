@@ -29,13 +29,14 @@ const originalStaff = [
   ['Nawal', 'Ezzoubeir', 'n.ezzoubeir@hospi.ma', '0661001019', '2016-04-01', 'IDE'],
   ['Soufiane', 'Amhaouch', 's.amhaouch@hospi.ma', '0661001020', '2022-06-01', 'IDE'],
 ];
-const bulkFirstNames = ['Mohamed', 'Fatima', 'Ahmed', 'Khadija', 'Youssef', 'Layla', 'Omar', 'Nadia', 'Hassan', 'Sara'];
+const firstNames = ['Mohamed', 'Khadija', 'Hamza', 'Salma', 'Yassine', 'Imane', 'Driss', 'Leila', 'Bilal', 'Ghita'];
+const lastNames = ['Bennani', 'Berrada', 'Chafik', 'Daoudi', 'Ouazzani', 'Guessous', 'Hajji', 'Jabri', 'Kabbaj', 'Lamrani', 'Mernissi', 'Naciri', 'Ouali', 'Rahmouni', 'Sebti', 'Skalli'];
 const bulkRoles = ['Médecin', 'Médecin', 'Médecin', 'IDE', 'IDE', 'IDE', 'IDE', 'Aide-Soignant', 'Aide-Soignant', 'Sage-Femme'];
 let staff = [
   ...originalStaff.map(([first_name, last_name, email, phone, hire_date, role], index) => ({ id: index + 1, first_name, last_name, email, phone, is_active: index !== 11, hire_date, roles: index === 7 ? ['Médecin', 'Cadre de Santé'] : [role], service: services[index % services.length].name, active_contract: { type: 'CDI', workload_percent: 100 } })),
-  ...Array.from({ length: 500 }, (_, index) => {
+  ...Array.from({ length: 160 }, (_, index) => {
     const id = index + 21; const group = id % 10;
-    return { id, first_name: bulkFirstNames[group], last_name: `Bulk_${id}`, email: `bulk${id}@hospiplan.ma`, phone: `066${String(id).padStart(7, '0')}`, is_active: id % 20 !== 0, hire_date: `${2016 + (id % 10)}-${String((id % 12) + 1).padStart(2, '0')}-15`, roles: [bulkRoles[group]], service: services[id % services.length].name, active_contract: { type: 'CDI', workload_percent: 100 } };
+    return { id, first_name: firstNames[index % 10], last_name: lastNames[Math.floor(index / 10)], email: `soignant${id}@hospi.ma`, phone: `066${String(id).padStart(7, '0')}`, is_active: id % 20 !== 0, hire_date: `${2016 + (id % 10)}-${String((id % 12) + 1).padStart(2, '0')}-15`, roles: [bulkRoles[group]], service: services[id % services.length].name, active_contract: { type: 'CDI', workload_percent: 100 } };
   }),
 ];
 // Gardes de la semaine en cours et de la suivante, pour que la démo soit toujours à jour
@@ -100,6 +101,12 @@ const dataFor = (path, params) => {
   if (path.startsWith('/dashboard')) return dashboard();
   if (path.startsWith('/staff-certifications')) return staffCertifications;
   if (path.startsWith('/staff')) return staff;
+  if (/^\/shifts\/\d+\/candidates/.test(path)) {
+    const shift = shifts.find(s => s.id === Number(path.split('/')[2]));
+    const taken = assignments.filter(a => a.shift === shift.id).map(a => a.staff);
+    return staff.filter(s => s.is_active && s.service === shift.service_name && !taken.includes(s.id)).slice(0, 6)
+      .map(s => ({ id: s.id, name: `${s.first_name} ${s.last_name}`, role: s.roles[0] }));
+  }
   if (path.startsWith('/shifts')) return shifts;
   if (path.startsWith('/assignments')) return assignments;
   if (path.startsWith('/absences')) return absences;
@@ -116,7 +123,7 @@ export async function demoAdapter(config) {
   const path = pathOf(config.url); const method = (config.method || 'get').toLowerCase(); const data = typeof config.data === 'string' ? JSON.parse(config.data) : (config.data || {}); let response;
   if (method === 'post' && path.startsWith('/plannings/generate')) response = { score: 18.4, assignments_count: 4, preview: shifts.map((shift, index) => ({ staff_name: `${staff[index].first_name} ${staff[index].last_name}`, shift_info: `${shift.service_name} · ${shift.care_unit_name} · ${shift.shift_type_name}` })) };
   else if (method === 'post' && path.startsWith('/plannings/save')) response = { message: 'Démo : planning validé pour cette session.' };
-  else if (method === 'post') { const list = listFor(path); response = withNames(path, { ...data, id: Date.now() }); if (list) { list.push(response); } }
+  else if (method === 'post') { const list = listFor(path); response = withNames(path, { ...data, id: Date.now() }); if (list) { list.push(response); } if (path.startsWith('/assignments')) { const s = shifts.find(x => x.id === Number(data.shift)); if (s) s.assigned_count += 1; } }
   else if (method === 'delete') { const list = listFor(path) || []; const id = Number(path.match(/\/(\d+)\/?$/)?.[1]); const index = list.findIndex(x => x.id === id); if (index >= 0) list.splice(index, 1); response = null; }
   else if (method === 'patch') { const list = listFor(path) || []; const item = list.find(x => x.id === Number(path.match(/\/(\d+)\/?$/)?.[1])); response = Object.assign(item || {}, data); }
   else response = structuredClone(dataFor(path, config.params));   // copie : React ignore un tableau modifié sur place

@@ -2,6 +2,9 @@ import { addDays, isoDay, mondayOf, parseDay, periodOfShift } from './dates';
 
 export const sum = (rows, value) => rows.reduce((n, r) => n + value(r), 0);
 export const isShort = (s) => s.assigned < s.min;
+export const people = (n) => `${n} personne${n > 1 ? 's' : ''}`;
+/** Humeur des dessins : 0 tout va bien, 1 il manque un peu de monde, 2 il en manque beaucoup. */
+export const moodOf = (missing) => (missing === 0 ? 0 : missing < 3 ? 1 : 2);
 export const number = (n, digits = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: digits });
 
 export const groupBy = (rows, key) => {

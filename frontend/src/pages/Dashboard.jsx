@@ -1,16 +1,16 @@
 import { refApi } from '../api/endpoints';
 import { useAuth } from '../hooks/useAuth';
 import { useFetch } from '../hooks/useFetch';
-import ManagerReport from './ManagerReport';
-import PersonalReport from './PersonalReport';
+import ManagerHome from './ManagerHome';
+import PersonalHome from './PersonalHome';
 
 function Personal() {
   const { data, error } = useFetch(() => refApi.dashboard());
-  if (error) return <div className="alert alert-error" role="alert">Impossible de charger le tableau de bord : {error}</div>;
-  return data ? <PersonalReport data={data}/> : <div className="skeleton" style={{ height: 520 }}/>;
+  if (error) return <div className="alert alert-error" role="alert">Impossible de charger la page : {error}</div>;
+  return data ? <PersonalHome data={data}/> : <div className="skeleton" style={{ height: 520 }}/>;
 }
 
 export default function Dashboard() {
   const { isManager } = useAuth();
-  return isManager ? <ManagerReport/> : <Personal/>;
+  return isManager ? <ManagerHome/> : <Personal/>;
 }
