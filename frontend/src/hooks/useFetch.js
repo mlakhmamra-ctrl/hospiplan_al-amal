@@ -1,17 +1,26 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useFetch(fetcher, deps = []) {
-  const [data,    setData]    = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState(null);
+/**
+ * Charge des données, à nouveau quand `key` change ou après `reload()`.
+ * Une réponse dépassée par une demande plus récente est ignorée.
+ */
+export function useFetch(fetcher, key = '') {
+  const [version, setVersion] = useState(0);
+  const [state, setState] = useState({ request: null, data: null, error: null });
+  const latest = useRef(fetcher);
+  const request = `${key}/${version}`;
 
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
-    try   { const res = await fetcher(); setData(res.data); }
-    catch (e) { setError(e.message || 'Erreur'); }
-    finally   { setLoading(false); }
-  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { latest.current = fetcher; });
+  useEffect(() => {
+    let ignore = false;
+    latest.current().then(
+      (r) => { if (!ignore) setState({ request, data: r.data, error: null }); },
+      (e) => { if (!ignore) setState(s => ({ ...s, request, error: e.message || 'Erreur' })); },
+    );
+    return () => { ignore = true; };
+  }, [request]);
 
-  useEffect(() => { load(); }, [load]);
-  return { data, loading, error, reload: load };
+  const reload = useCallback(() => setVersion(v => v + 1), []);
+  const loading = state.request !== request;
+  return { data: state.data, error: loading ? null : state.error, loading, reload };
 }

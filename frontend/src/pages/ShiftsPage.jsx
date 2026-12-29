@@ -1,110 +1,53 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import api from '../api/client';
-import { refApi } from '../api/endpoints';
+import { refApi, shiftsApi } from '../api/endpoints';
+import FormModal, { CheckField, Field, SelectField } from '../components/FormModal';
 import Icon from '../components/Icon';
 import ShiftCalendar from '../components/ShiftCalendar';
 import { useAuth } from '../hooks/useAuth';
+import { useFetch } from '../hooks/useFetch';
+import { useForm } from '../hooks/useForm';
 import { addDays, dateTime, dayLabel, isoDay, mondayOf, parseDay, PERIODS } from '../lib/dates';
+import { rowsOf } from '../lib/rows';
 
 const MINE = 'mes-gardes';
 
 function ShiftModal({ onClose, onSaved }) {
-  const [units, setUnits]   = useState([]);
-  const [types, setTypes]   = useState([]);
-  const [certs, setCerts]   = useState([]);
-  const [form, setForm]     = useState({
-    care_unit:'', shift_type:'', start_datetime:'', end_datetime:'', min_staff:1, max_staff:'',
-    required_certification_ids:[]
+  const { canEditService } = useAuth();
+  const units = useFetch(() => refApi.careUnits());
+  const types = useFetch(() => refApi.shiftTypes());
+  const certifications = useFetch(() => refApi.certifs());
+  const { form, set, bind } = useForm({
+    care_unit: '', shift_type: '', start_datetime: '', end_datetime: '', min_staff: 1, max_staff: '',
+    required_certification_ids: [],
   });
-  const [saving, setSaving] = useState(false);
-  const [err, setErr]       = useState(null);
-
-  useEffect(() => {
-    api.get('/care-units/?page_size=100').then(r => setUnits(r.data.results || r.data || []));
-    api.get('/certifications/').then(r => setCerts(r.data.results || r.data || []));
-    api.get('/shift-types/').then(r => setTypes(r.data.results || r.data || []));
-  }, []);
-
-  const set = (k,v) => setForm(f=>({...f,[k]:v}));
-
-  const toggleCert = (id) => setForm(f => ({
-    ...f,
-    required_certification_ids: f.required_certification_ids.includes(id)
-      ? f.required_certification_ids.filter(c => c !== id)
-      : [...f.required_certification_ids, id],
-  }));
-
-  const save = async () => {
-    setSaving(true); setErr(null);
-    try { await api.post('/shifts/', { ...form, max_staff: form.max_staff || null }); onSaved(); }
-    catch(e) { setErr(e.message); setSaving(false); }
-  };
+  const required = form.required_certification_ids;
+  const toggle = (id) => set('required_certification_ids', required.includes(id) ? required.filter(c => c !== id) : [...required, id]);
 
   return (
-    <div className="modal-overlay" onClick={e => e.target===e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-title">Nouveau poste de garde</div>
-        {err && <div className="alert alert-error">{err}</div>}
-        <div className="form-row">
-          <label className="form-label">Unité de soins</label>
-          <select value={form.care_unit} onChange={e=>set('care_unit',e.target.value)}>
-            <option value="">— Sélectionner —</option>
-            {units.map(u=>(
-              <option key={u.id} value={u.id}>{u.service_name} › {u.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="form-row">
-          <label className="form-label">Type de garde</label>
-          <select value={form.shift_type} onChange={e=>set('shift_type',e.target.value)}>
-            <option value="">— Sélectionner —</option>
-            {types.map(t=>(
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
-          <div className="form-row">
-            <label className="form-label">Début</label>
-            <input type="datetime-local" value={form.start_datetime} onChange={e=>set('start_datetime',e.target.value)}/>
-          </div>
-          <div className="form-row">
-            <label className="form-label">Fin</label>
-            <input type="datetime-local" value={form.end_datetime} onChange={e=>set('end_datetime',e.target.value)}/>
-          </div>
-          <div className="form-row">
-            <label className="form-label">Min. soignants</label>
-            <input type="number" min={1} value={form.min_staff} onChange={e=>set('min_staff',e.target.value)}/>
-          </div>
-          <div className="form-row">
-            <label className="form-label">Max. soignants</label>
-            <input type="number" min={1} value={form.max_staff} onChange={e=>set('max_staff',e.target.value)} placeholder="illimité"/>
-          </div>
-        </div>
-        <fieldset style={{border:0,marginBottom:14}}>
-          <legend className="form-label">Certifications exigées</legend>
-          {certs.map(c => (
-            <label key={c.id} style={{display:'flex',gap:8,alignItems:'center',fontSize:13.5,padding:'3px 0',cursor:'pointer'}}>
-              <input type="checkbox" style={{width:'auto'}}
-                checked={form.required_certification_ids.includes(c.id)} onChange={() => toggleCert(c.id)}/>
-              {c.name}
-            </label>
-          ))}
-        </fieldset>
-        <div className="form-actions">
-          <button className="btn btn-ghost" onClick={onClose}>Annuler</button>
-          <button className="btn btn-primary" onClick={save} disabled={saving}>
-            {saving ? 'Création…' : 'Créer la garde'}
-          </button>
-        </div>
+    <FormModal title="Nouveau poste de garde" action="Créer" onClose={onClose} onSaved={onSaved}
+      submit={() => shiftsApi.create({ ...form, max_staff: form.max_staff || null })}>
+      <SelectField id="sh-unit" label="Unité de soins" required {...bind('care_unit')}
+        options={rowsOf(units.data).filter(u => canEditService(u.service_name)).map(u => ({ id: u.id, name: `${u.service_name} › ${u.name}` }))}/>
+      <SelectField id="sh-type" label="Type de garde" required options={rowsOf(types.data)} {...bind('shift_type')}/>
+      <div className="grid-form" style={{ '--cols': '1fr 1fr' }}>
+        <Field id="sh-start" label="Début"><input id="sh-start" type="datetime-local" required {...bind('start_datetime')}/></Field>
+        <Field id="sh-end" label="Fin"><input id="sh-end" type="datetime-local" required min={form.start_datetime} {...bind('end_datetime')}/></Field>
+        <Field id="sh-min" label="Min. soignants"><input id="sh-min" type="number" required min={1} {...bind('min_staff')}/></Field>
+        <Field id="sh-max" label="Max. soignants"><input id="sh-max" type="number" min={form.min_staff || 1} placeholder="illimité" {...bind('max_staff')}/></Field>
       </div>
-    </div>
+      <fieldset className="form-section">
+        <legend>Certifications exigées</legend>
+        {rowsOf(certifications.data).map(c => (
+          <CheckField key={c.id} id={`sh-cert-${c.id}`} label={c.name} checked={required.includes(c.id)} onChange={() => toggle(c.id)}/>
+        ))}
+      </fieldset>
+    </FormModal>
   );
 }
 
 export default function ShiftsPage() {
-  const { user, isManager } = useAuth();
+  const { user, isManager, canEditService } = useAuth();
   const [params, setParams] = useSearchParams();
   const [modal, setModal]     = useState(false);
   const [units, setUnits]     = useState([]);
@@ -130,10 +73,10 @@ export default function ShiftsPage() {
   useEffect(() => {
     let ignore = false;
     const filter = service === MINE ? { staff: user.staff } : { service: service || undefined };
-    api.get('/shifts/', { params: { from_date: from, to_date: to, ...filter } })
+    shiftsApi.list({ from_date: from, to_date: to, ...filter })
       .then(r => {
         if (ignore) return;
-        setItems((r.data.results || r.data).filter(s =>
+        setItems(rowsOf(r.data).filter(s =>
           s.start_datetime.slice(0, 10) >= from && s.start_datetime.slice(0, 10) <= to && (!service || service === MINE || s.service_name === service)));
         setError(null);
       })
@@ -142,18 +85,18 @@ export default function ShiftsPage() {
   }, [from, to, service, version, user.staff]);
 
   useEffect(() => {
-    refApi.services().then(r => setUnits(r.data.results || r.data)).catch(() => {});
+    refApi.services().then(r => setUnits(rowsOf(r.data))).catch(() => {});
   }, []);
 
   useEffect(() => {
     if (!user.staff) return;
-    api.get('/shifts/', { params: { from_date: from, to_date: to, staff: user.staff } })
-      .then(r => setMine(new Set((r.data.results || r.data).map(s => s.id)))).catch(() => {});
+    shiftsApi.list({ from_date: from, to_date: to, staff: user.staff })
+      .then(r => setMine(new Set(rowsOf(r.data).map(s => s.id)))).catch(() => {});
   }, [from, to, user.staff]);
 
   const remove = async (id) => {
     if (!confirm('Supprimer ce poste de garde ?')) return;
-    try { await api.delete(`/shifts/${id}/`); setVersion(v => v + 1); }
+    try { await shiftsApi.remove(id); setVersion(v => v + 1); }
     catch (e) { setError(e.message); }
   };
 
@@ -204,7 +147,7 @@ export default function ShiftsPage() {
       {!items && !error && <div className="skeleton" style={{height:360}}/>}
       {items && !list && (
         <ShiftCalendar monday={monday} day={day} onDay={(d) => update({ date: d })} shifts={items} mine={mine}
-          onRemove={isManager ? remove : null}/>
+          onRemove={remove} canRemove={(s) => canEditService(s.service_name)}/>
       )}
       {items && list && (
         <div className="card" style={{padding:0}}>
@@ -239,7 +182,7 @@ export default function ShiftsPage() {
                       </span>
                     </td>
                     <td style={{textAlign:'right'}}>
-                      {isManager && <button className="btn btn-danger btn-sm" onClick={()=>remove(s.id)}>Suppr.</button>}
+                      {canEditService(s.service_name) && <button className="btn btn-danger btn-sm" onClick={() => remove(s.id)}>Suppr.</button>}
                     </td>
                   </tr>
                 );

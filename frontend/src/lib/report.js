@@ -27,12 +27,12 @@ export function bucketsOf(today, days) {
 
 export const prepare = (shifts, buckets) => shifts.map(s => {
   const day = s.start.slice(0, 10);
-  return { ...s, day, period: periodOfShift(s), bucket: buckets.of(day) };
+  return { ...s, day, period: periodOfShift(s), bucket: buckets.of(day), state: isShort(s) ? 'short' : 'full' };
 });
 
 /**
  * Filtres croisés : chaque visuel suit les filtres des autres mais pas le sien,
- * pour garder toutes ses barres visibles et mettre la sélection en évidence.
+ * pour garder toutes ses valeurs visibles et mettre la sélection en évidence.
  */
 export const applyFilters = (rows, filters, except) => rows.filter(r =>
   Object.entries(filters).every(([k, v]) => v == null || k === except || r[k] === v));

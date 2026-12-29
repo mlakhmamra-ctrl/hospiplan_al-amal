@@ -12,10 +12,14 @@ export const ROLE_LABEL = {
 
 export function useAuth() {
   const { user, setUser } = useContext(AuthContext);
+  const isManager = user?.role === 'admin' || user?.role === 'cadre';
+  const managed = user?.services || [];   // services dirigés par un cadre ; vide = pas de limite
   return {
     user,
     setUser,
     isAdmin: user?.role === 'admin',
-    isManager: user?.role === 'admin' || user?.role === 'cadre',
+    isManager,
+    managed,
+    canEditService: (name) => isManager && (managed.length === 0 || managed.includes(name)),
   };
 }

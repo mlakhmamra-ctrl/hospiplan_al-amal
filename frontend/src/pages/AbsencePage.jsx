@@ -1,228 +1,111 @@
-import { useState, useEffect } from 'react';
-import api from '../api/client';
+import { useState } from 'react';
+import { absencesApi, refApi } from '../api/endpoints';
 import ConflictAlert from '../components/ConflictAlert';
-import { useAuth } from '../hooks/useAuth';
-import TeamToggle from '../components/TeamToggle';
-import { useTeam } from '../hooks/useTeam';
+import FormModal, { CheckField, Field, SelectField } from '../components/FormModal';
+import ListCard from '../components/ListCard';
 import Person from '../components/Person';
-
-const fmtDate = (d) => {
-  if (!d) return '';
-  try { return new Date(d).toLocaleDateString('fr-FR'); } catch { return d; }
-};
-
-const daysBetween = (a, b) => {
-  try {
-    const diff = new Date(b) - new Date(a);
-    return Math.ceil(diff / 86400000) + 1;
-  } catch { return '?'; }
-};
+import TeamToggle from '../components/TeamToggle';
+import { useAuth } from '../hooks/useAuth';
+import { useFetch } from '../hooks/useFetch';
+import { useForm } from '../hooks/useForm';
+import { useEditableStaff, useTeam } from '../hooks/useTeam';
+import { parseDay, shortDate, today } from '../lib/dates';
+import { matches, rowsOf } from '../lib/rows';
 
 const TYPE_COLOR = {
-  'Conge Annuel':'badge-teal','Maladie':'badge-red','Formation':'badge-navy',
-  'Conge Maternite':'badge-amber','Conge Paternite':'badge-amber',
-  'Accident du Travail':'badge-red','Delegation Syndicale':'badge-gray',
-  'Conge Sans Solde':'badge-gray',
+  'Congé Annuel': 'badge-teal', 'Maladie': 'badge-red', 'Formation': 'badge-navy',
+  'Congé Maternité': 'badge-amber', 'Congé Paternité': 'badge-amber', 'Accident du Travail': 'badge-red',
 };
+const endOf = (a) => a.actual_end_date || a.expected_end_date;
+const daysOf = (a) => Math.round((parseDay(endOf(a)) - parseDay(a.start_date)) / 86400000) + 1;
 
-function AbsenceModal({ onClose, onSaved }) {
-  const [staffList, setStaffList] = useState([]);
-  const [typesList, setTypesList] = useState([]);
-  const [form, setForm] = useState({
-    staff:'', absence_type:'', start_date:'', expected_end_date:'', is_planned:true
-  });
-  const [saving, setSaving] = useState(false);
-  const [err, setErr]       = useState(null);
-
-  useEffect(() => {
-    api.get('/staff/?page_size=2000&is_active=true').then(r => setStaffList(r.data.results || r.data || []));
-    api.get('/absence-types/').then(r => setTypesList(r.data.results || r.data || []));
-  }, []);
-
-  const set = (k,v) => setForm(f=>({...f,[k]:v}));
-
-  const save = async () => {
-    setSaving(true); setErr(null);
-    try { const res = await api.post('/absences/', form); onSaved(res.data); }
-    catch(e) { setErr(e.message); setSaving(false); }
-  };
-
+function AbsenceModal({ staff, onClose, onSaved }) {
+  const types = useFetch(() => refApi.absenceTypes());
+  const { form, bind } = useForm({ staff: '', absence_type: '', start_date: '', expected_end_date: '', is_planned: true });
   return (
-    <div className="modal-overlay" onClick={e=>e.target===e.currentTarget&&onClose()}>
-      <div className="modal">
-        <div className="modal-title">Déclarer une absence</div>
-        {err && <div className="alert alert-error">{err}</div>}
-        <div className="form-row">
-          <label className="form-label">Soignant</label>
-          <select value={form.staff} onChange={e=>set('staff',e.target.value)}>
-            <option value="">— Sélectionner —</option>
-            {staffList.map(s=>(
-              <option key={s.id} value={s.id}>{s.first_name} {s.last_name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="form-row">
-          <label className="form-label">Type d'absence</label>
-          <select value={form.absence_type} onChange={e=>set('absence_type',e.target.value)}>
-            <option value="">— Sélectionner —</option>
-            {typesList.map(t=>(
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
-          <div className="form-row">
-            <label className="form-label">Date de début</label>
-            <input type="date" value={form.start_date} onChange={e=>set('start_date',e.target.value)}/>
-          </div>
-          <div className="form-row">
-            <label className="form-label">Fin prévisionnelle</label>
-            <input type="date" value={form.expected_end_date} onChange={e=>set('expected_end_date',e.target.value)}/>
-          </div>
-        </div>
-        <div className="form-row" style={{display:'flex',alignItems:'center',gap:10}}>
-          <input type="checkbox" id="is_planned" checked={form.is_planned}
-            onChange={e=>set('is_planned',e.target.checked)} style={{width:'auto'}}/>
-          <label htmlFor="is_planned" style={{fontSize:13.5,cursor:'pointer'}}>Absence planifiée</label>
-        </div>
-        <div className="form-actions">
-          <button className="btn btn-ghost" onClick={onClose}>Annuler</button>
-          <button className="btn btn-primary" onClick={save} disabled={saving}>
-            {saving ? 'Enregistrement…' : 'Déclarer'}
-          </button>
-        </div>
+    <FormModal title="Déclarer une absence" action="Déclarer" submit={() => absencesApi.create(form)} onClose={onClose} onSaved={onSaved}>
+      <SelectField id="ab-staff" label="Soignant" required options={staff} {...bind('staff')}/>
+      <SelectField id="ab-type" label="Type d'absence" required options={rowsOf(types.data)} {...bind('absence_type')}/>
+      <div className="grid-form" style={{ '--cols': '1fr 1fr' }}>
+        <Field id="ab-start" label="Date de début"><input id="ab-start" type="date" required {...bind('start_date')}/></Field>
+        <Field id="ab-end" label="Fin prévisionnelle"><input id="ab-end" type="date" required min={form.start_date} {...bind('expected_end_date')}/></Field>
       </div>
-    </div>
+      <CheckField id="ab-planned" label="Absence planifiée" {...bind('is_planned', 'checked')}/>
+    </FormModal>
+  );
+}
+
+function AbsenceRow({ absence: a, onRemove }) {
+  return (
+    <tr>
+      <td data-label="Soignant"><Person name={a.staff_name}/></td>
+      <td data-label="Type"><span className={`badge ${TYPE_COLOR[a.absence_type_name] || 'badge-gray'}`}>{a.absence_type_name}</span></td>
+      <td data-label="Début">{shortDate(a.start_date)}</td>
+      <td data-label="Fin">{shortDate(endOf(a))}</td>
+      <td data-label="Durée">{daysOf(a)} j</td>
+      <td data-label="Nature"><span className={`badge ${a.is_planned ? 'badge-navy' : 'badge-amber'}`}>{a.is_planned ? 'Planifiée' : 'Imprévue'}</span></td>
+      <td style={{ textAlign: 'right' }}>{onRemove && <button className="btn btn-danger btn-sm" onClick={() => onRemove(a)}>Suppr.</button>}</td>
+    </tr>
   );
 }
 
 export default function AbsencePage() {
-  const scope = useTeam();
-  const { query } = scope;
   const { isManager } = useAuth();
-  const [modal, setModal]         = useState(false);
-  const [staffFilter, setStaff]   = useState('');
-  const [items, setItems]         = useState([]);
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState(null);
-
-  const [conflicts, setConflicts] = useState(null);   // { key, staff_name, list }
+  const { params, ...scope } = useTeam();
+  const { staff, canEdit } = useEditableStaff();
+  const { data, loading, error, reload } = useFetch(() => absencesApi.list(params), scope.team);
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
+  const [conflicts, setConflicts] = useState(null);   // absence enregistrée malgré des gardes déjà attribuées
 
   const saved = (absence) => {
-    setModal(false); load();
-    setConflicts(absence.conflicts?.length
-      ? { key: absence.id, staff_name: absence.staff_name, list: absence.conflicts } : null);
+    setAdding(false); reload();
+    setConflicts(absence.conflicts?.length ? absence : null);
+  };
+  const remove = async (a) => {
+    if (!confirm(`Supprimer l'absence de ${a.staff_name} ?`)) return;
+    try { await absencesApi.remove(a.id); reload(); }
+    catch (e) { alert(e.message); }
   };
 
-  const load = () => {
-    setLoading(true); setError(null);
-    api.get(`/absences/?page_size=1000${query}`)
-      .then(r => { setItems(r.data.results || r.data || []); setLoading(false); })
-      .catch(e => { setError(e.message); setLoading(false); });
-  };
-
-  useEffect(() => { load(); }, [query]);   // eslint-disable-line react-hooks/exhaustive-deps
-
-  const filtered = items.filter(a =>
-    !staffFilter || a.staff_name?.toLowerCase().includes(staffFilter.toLowerCase())
-  );
-
-  const today = new Date();
-  const isActive = (a) => {
-    try {
-      const start = new Date(a.start_date);
-      const end   = new Date(a.actual_end_date || a.expected_end_date);
-      return start <= today && end >= today;
-    } catch { return false; }
-  };
-
-  const active = filtered.filter(isActive);
-  const others = filtered.filter(a => !isActive(a));
-
-  const remove = async (id) => {
-    if (!confirm('Supprimer cette absence ?')) return;
-    try { await api.delete(`/absences/${id}/`); load(); }
-    catch(e) { alert(e.message); }
-  };
-
-  const Row = ({ a }) => (
-    <tr>
-      <td data-label="Soignant"><Person name={a.staff_name}/></td>
-      <td data-label="Type">
-        <span className={`badge ${TYPE_COLOR[a.absence_type_name]||'badge-gray'}`}>
-          {a.absence_type_name}
-        </span>
-      </td>
-      <td data-label="Début" style={{fontSize:13}}>{fmtDate(a.start_date)}</td>
-      <td data-label="Fin" style={{fontSize:13}}>{fmtDate(a.actual_end_date||a.expected_end_date)}</td>
-      <td data-label="Durée" style={{fontSize:13,color:'var(--muted)'}}>{daysBetween(a.start_date, a.actual_end_date||a.expected_end_date)}j</td>
-      <td data-label="Nature">
-        <span className={`badge ${a.is_planned?'badge-navy':'badge-amber'}`}>
-          {a.is_planned?'Planifiée':'Imprévue'}
-        </span>
-      </td>
-      <td style={{textAlign:'right'}}>
-        {isManager && <button className="btn btn-danger btn-sm" onClick={()=>remove(a.id)}>Suppr.</button>}
-      </td>
-    </tr>
-  );
+  const day = today();
+  const shown = rowsOf(data).filter(a => matches(a.staff_name || '', search));
+  const groups = [
+    ['En cours', shown.filter(a => a.start_date <= day && endOf(a) >= day)],
+    ['À venir', shown.filter(a => a.start_date > day)],
+    ['Passées', shown.filter(a => endOf(a) < day)],
+  ];
 
   return (
     <div>
-      {modal && <AbsenceModal onClose={()=>setModal(false)} onSaved={saved}/>}
-
-      {conflicts && <ConflictAlert key={conflicts.key} title={conflicts.staff_name} conflicts={conflicts.list} onClose={() => setConflicts(null)}/>}
+      {adding && <AbsenceModal staff={staff} onClose={() => setAdding(false)} onSaved={saved}/>}
+      {conflicts && <ConflictAlert key={conflicts.id} title={conflicts.staff_name} conflicts={conflicts.conflicts} onClose={() => setConflicts(null)}/>}
 
       <div className="page-header">
         <div>
           <div className="page-title">{isManager ? 'Absences' : 'Mes absences'}</div>
-          <div className="page-sub">
-            <span className="badge badge-red" style={{marginRight:8}}>{active.length} en cours</span>
-            {filtered.length} au total
-          </div>
+          <div className="page-sub">{groups[0][1].length} en cours, {shown.length} au total</div>
         </div>
-        {isManager && <button className="btn btn-primary" onClick={()=>setModal(true)}>+ Déclarer une absence</button>}
+        {isManager && <button className="btn btn-primary" onClick={() => setAdding(true)}>+ Déclarer une absence</button>}
       </div>
       <TeamToggle {...scope}/>
+      {isManager && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <input aria-label="Rechercher" placeholder="Filtrer par soignant…" value={search} onChange={e => setSearch(e.target.value)}/>
+        </div>
+      )}
 
-      <div className="card" style={{marginBottom:16}}>
-        <input placeholder="Filtrer par soignant…" value={staffFilter} onChange={e=>setStaff(e.target.value)}/>
-      </div>
-
-      <div className="card" style={{padding:0}}>
-        {loading ? (
-          <div style={{padding:24}}>
-            {[...Array(5)].map((_,i)=>(
-              <div key={i} className="skeleton" style={{height:40,marginBottom:8,borderRadius:6}}/>
-            ))}
-          </div>
-        ) : error ? (
-          <div style={{padding:24}} className="alert alert-error">{error}</div>
-        ) : (
-          <table className="hp-table" style={{width:'100%'}}>
-            <thead>
-              <tr><th>Soignant</th><th>Type</th><th>Début</th><th>Fin</th><th>Durée</th><th>Nature</th><th></th></tr>
-            </thead>
-            <tbody>
-              {active.length > 0 && (
-                <>
-                  <tr><td colSpan={7} className="group-row">En cours ({active.length})</td></tr>
-                  {active.map(a => <Row key={a.id} a={a}/>)}
-                </>
-              )}
-              {others.length > 0 && (
-                <>
-                  <tr><td colSpan={7} className="group-row">Historique ({others.length})</td></tr>
-                  {others.map(a => <Row key={a.id} a={a}/>)}
-                </>
-              )}
-              {filtered.length === 0 && (
-                <tr><td colSpan={7} style={{padding:32,textAlign:'center',color:'var(--muted)'}}>Aucune absence trouvée</td></tr>
-              )}
+      <ListCard loading={loading && !data} error={error} total={shown.length} empty="Aucune absence trouvée">
+        <table className="hp-table">
+          <thead><tr><th>Soignant</th><th>Type</th><th>Début</th><th>Fin</th><th>Durée</th><th>Nature</th><th></th></tr></thead>
+          {groups.filter(([, rows]) => rows.length > 0).map(([title, rows]) => (
+            <tbody key={title}>
+              <tr><td colSpan={7} className="group-row">{title} ({rows.length})</td></tr>
+              {rows.map(a => <AbsenceRow key={a.id} absence={a} onRemove={canEdit(a.staff) ? remove : null}/>)}
             </tbody>
-          </table>
-        )}
-      </div>
+          ))}
+        </table>
+      </ListCard>
     </div>
   );
 }

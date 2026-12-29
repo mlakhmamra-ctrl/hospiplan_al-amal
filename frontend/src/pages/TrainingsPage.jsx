@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { enrollmentsApi, refApi, sessionsApi, staffApi, trainingsApi } from '../api/endpoints';
+import { enrollmentsApi, refApi, sessionsApi, trainingsApi } from '../api/endpoints';
 import ConflictAlert from '../components/ConflictAlert';
+import FormModal, { Field } from '../components/FormModal';
 import { useAuth } from '../hooks/useAuth';
+import { useEditableStaff } from '../hooks/useTeam';
 import Person from '../components/Person';
+import { shortDate, today } from '../lib/dates';
+import { rowsOf } from '../lib/rows';
 
-const rowsOf = (r) => r.data.results || r.data || [];
-const fmt = (d) => new Date(d).toLocaleDateString('fr-FR');
-const today = () => new Date().toLocaleDateString('sv-SE');   // AAAA-MM-JJ, heure locale
 
 const SESSION_STATUS = {
   planned:   ['badge-navy', 'Planifiée'],
@@ -23,39 +24,6 @@ const ENROLLMENT_STATUS = {
 };
 const Badge = ({ of, value }) => <span className={`badge ${of[value][0]}`}>{of[value][1]}</span>;
 
-function Field({ id, label, children }) {
-  return (
-    <div className="form-row">
-      <label className="form-label" htmlFor={id}>{label}</label>
-      {children}
-    </div>
-  );
-}
-
-function FormModal({ title, submit, onClose, onSaved, children }) {
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState(null);
-  const save = async (e) => {
-    e.preventDefault();
-    setSaving(true); setErr(null);
-    try { onSaved((await submit()).data); }
-    catch (e) { setErr(e.message); setSaving(false); }
-  };
-  return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <form className="modal" onSubmit={save}>
-        <div className="modal-title">{title}</div>
-        {err && <div className="alert alert-error" role="alert">{err}</div>}
-        {children}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button>
-          <button className="btn btn-primary" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
 function TrainingModal({ training, onClose, onSaved }) {
   const [certs, setCerts] = useState([]);
   const [form, setForm] = useState({
@@ -63,7 +31,7 @@ function TrainingModal({ training, onClose, onSaved }) {
     certification: training?.certification || '', validity_months: training?.validity_months || '',
   });
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
-  useEffect(() => { refApi.certifs().then(r => setCerts(rowsOf(r))).catch(() => {}); }, []);
+  useEffect(() => { refApi.certifs().then(r => setCerts(rowsOf(r.data))).catch(() => {}); }, []);
 
   const submit = () => {
     const data = { ...form, certification: form.certification || null,
@@ -118,7 +86,7 @@ function SessionModal({ session, trainings, onClose, onSaved }) {
 /** Inscriptions d'une session, pour les cadres et administrateurs. */
 function SessionPanel({ session, onChanged, onClose }) {
   const [rows, setRows]     = useState([]);
-  const [staff, setStaff]   = useState([]);
+  const { staff, canEdit }  = useEditableStaff();
   const [picked, setPicked] = useState('');
   const [absent, setAbsent] = useState([]);   // inscriptions décochées à la clôture
   const [error, setError]   = useState(null);
@@ -127,12 +95,8 @@ function SessionPanel({ session, onChanged, onClose }) {
   const finished = planned && session.end_date <= today();
 
   const load = useCallback(() => enrollmentsApi.list(session.id)
-    .then(r => setRows(rowsOf(r))).catch(e => setError(e.message)), [session.id]);
+    .then(r => setRows(rowsOf(r.data))).catch(e => setError(e.message)), [session.id]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    if (planned) staffApi.list({ is_active: true }).then(r => setStaff(rowsOf(r))).catch(e => setError(e.message));
-  }, [planned]);
-
   const run = async (action, name) => {
     setBusy(true); setError(null);
     try { onChanged((await action()).data?.conflicts, name); await load(); }
@@ -142,7 +106,7 @@ function SessionPanel({ session, onChanged, onClose }) {
   const add = (e) => {
     e.preventDefault();
     const person = staff.find(s => String(s.id) === picked);
-    run(() => enrollmentsApi.create({ session: session.id, staff: picked }), `${person.first_name} ${person.last_name}`);
+    run(() => enrollmentsApi.create({ session: session.id, staff: picked }), person.name);
     setPicked('');
   };
   const confirmed = rows.filter(r => r.status === 'confirmed');
@@ -158,7 +122,7 @@ function SessionPanel({ session, onChanged, onClose }) {
       <div style={{display:'flex',justifyContent:'space-between',marginBottom:14}}>
         <div>
           <div style={{fontWeight:600}}>{session.training_title}</div>
-          <div className="page-sub">{fmt(session.start_date)} → {fmt(session.end_date)} · {session.confirmed_count}/{session.capacity} places</div>
+          <div className="page-sub">{shortDate(session.start_date)} → {shortDate(session.end_date)} · {session.confirmed_count}/{session.capacity} places</div>
         </div>
         <button className="btn btn-ghost btn-sm" onClick={onClose}>Fermer</button>
       </div>
@@ -167,7 +131,7 @@ function SessionPanel({ session, onChanged, onClose }) {
         <form onSubmit={add} style={{display:'flex',gap:10,marginBottom:14}}>
           <select aria-label="Soignant à inscrire" required value={picked} onChange={e => setPicked(e.target.value)}>
             <option value="">— Soignant à inscrire —</option>
-            {staff.filter(s => !taken.has(s.id)).map(s => <option key={s.id} value={s.id}>{s.first_name} {s.last_name}</option>)}
+            {staff.filter(s => !taken.has(s.id)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           <button className="btn btn-primary" disabled={busy}>Inscrire</button>
         </form>
@@ -187,14 +151,14 @@ function SessionPanel({ session, onChanged, onClose }) {
               <td data-label="Soignant"><Person name={r.staff_name}/></td>
               <td data-label="Statut"><Badge of={ENROLLMENT_STATUS} value={r.status}/></td>
               <td style={{textAlign:'right'}}>
-                {planned && ['requested', 'refused'].includes(r.status) && (
+                {planned && canEdit(r.staff) && ['requested', 'refused'].includes(r.status) && (
                   <button className="btn btn-primary btn-sm" disabled={busy}
                     onClick={() => run(() => enrollmentsApi.confirm(r.id), r.staff_name)}>Accepter</button>
                 )}{' '}
-                {planned && r.status === 'requested' && (
+                {planned && canEdit(r.staff) && r.status === 'requested' && (
                   <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => run(() => enrollmentsApi.refuse(r.id))}>Refuser</button>
                 )}
-                {planned && r.status === 'confirmed' && (
+                {planned && canEdit(r.staff) && r.status === 'confirmed' && (
                   <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => run(() => enrollmentsApi.remove(r.id))}>Désinscrire</button>
                 )}
                 {r.status === 'attended' && <Link to={`/attestations/${r.id}`}>Attestation</Link>}
@@ -230,7 +194,7 @@ export default function TrainingsPage() {
   const load = useCallback(() => Promise.all([
     trainingsApi.list(), sessionsApi.list(), isManager ? null : enrollmentsApi.list(),
   ]).then(([t, s, e]) => {
-    setTrainings(rowsOf(t)); setSessions(rowsOf(s)); if (e) setMine(rowsOf(e));
+    setTrainings(rowsOf(t.data)); setSessions(rowsOf(s.data)); if (e) setMine(rowsOf(e.data));
     setError(null);
   }).catch(e => setError(e.message)), [isManager]);
   useEffect(() => { load(); }, [load]);
@@ -285,7 +249,7 @@ export default function TrainingsPage() {
                       {[s.certification_name && `★ ${s.certification_name}`, s.trainer].filter(Boolean).join(' · ')}
                     </div>
                   </td>
-                  <td data-label="Dates" style={{fontSize:13}}>{fmt(s.start_date)} → {fmt(s.end_date)}</td>
+                  <td data-label="Dates" style={{fontSize:13}}>{shortDate(s.start_date)} → {shortDate(s.end_date)}</td>
                   <td data-label="Lieu">{s.location || '—'}</td>
                   <td data-label="Places">
                     {s.confirmed_count}/{s.capacity}

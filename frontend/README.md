@@ -1,39 +1,46 @@
-# HospiPlan — Frontend React Phase 2
+# HospiPlan : interface (React)
 
 ## Lancer
 
+Node 22 est nécessaire, et l'API doit tourner sur le port 8000 (voir `backend/README.md`).
+
 ```bash
 cd frontend
-npm install
-cp .env.example .env     # VITE_API_URL déjà configuré pour le dev local
+npm ci
 npm run dev
 ```
 
-Ouvrir http://localhost:5173
+Ouvrir http://localhost:5173. Aucun fichier `.env` n'est nécessaire : les appels à `/api` sont transmis au serveur local.
+
+## Contrôles
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
+`npm run build:demo` construit la démo de GitHub Pages, qui fonctionne sans serveur, avec des données fictives.
 
 ## Pages
 
-| Route | Description |
-|-------|-------------|
-| `/` | Tableau de bord — KPIs + liste des services |
-| `/soignants` | CRUD soignants avec recherche |
-| `/gardes` | Liste des gardes avec filtres date/service |
-| `/affectations` | **Formulaire d'affectation** — affiche les violations CD en rouge |
-| `/absences` | Déclaration et suivi des absences |
+| Route | Contenu | Visible par |
+|-------|---------|-------------|
+| `/` | Tableau de bord (rapport filtrable, ou planning personnel d'un soignant) | tous |
+| `/gardes` | Calendrier des gardes | tous |
+| `/absences` | Absences | tous |
+| `/certifications` | Certifications et échéances | tous |
+| `/formations` | Sessions, inscriptions et attestations | tous |
+| `/affectations` | Affecter un soignant ; les règles non respectées s'affichent | cadre, administrateur |
+| `/planning` | Auto-planning | cadre, administrateur |
+| `/soignants` | Fiches des soignants | cadre, administrateur |
+| `/comptes` | Comptes et rôles | administrateur |
 
-## Comportement des erreurs contraintes dures
+## Organisation de `src/`
 
-Quand l'API retourne **HTTP 409**, le composant `AssignmentPage` affiche :
-- Un bandeau rouge avec le titre de l'erreur
-- La liste numérotée de **chaque violation** (CD-01 à CD-09)
-
-Exemple de réponse API 409 :
-```json
-{
-  "error": "Contrainte(s) dure(s) violée(s)",
-  "violations": [
-    "Nadia Cherkaoui est absente du 2026-03-28 au 2026-04-04 (Congé Annuel).",
-    "Repos insuffisant pour Nadia Cherkaoui : 9.0h après '...', minimum requis : 11h."
-  ]
-}
-```
+- `api/` : appels au serveur, et réponses fictives de la démo
+- `components/` : éléments partagés (fenêtres de saisie, listes, graphiques, filtres)
+- `hooks/` : connexion, chargement des données, formulaires
+- `lib/` : calculs sans affichage (dates, échelles, rapport)
+- `pages/` : un fichier par écran
+- `tests/` : tests Vitest

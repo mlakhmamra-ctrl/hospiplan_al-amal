@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../api/client';
-import { refApi } from '../api/endpoints';
+import { refApi, staffApi } from '../api/endpoints';
+import { personName, rowsOf } from '../lib/rows';
 import Icon from './Icon';
 
 const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -14,11 +14,10 @@ export default function CommandPalette({ pages, withStaff, onClose }) {
   const [others, setOthers] = useState(null);
 
   useEffect(() => {
-    const rows = (r) => r.data.results || r.data;
     Promise.all([
-      refApi.services().then(r => rows(r).map(s => ({ icon: 'calendar', kind: 'Gardes', label: s.name, to: `/gardes?service=${encodeURIComponent(s.name)}` }))),
-      withStaff ? api.get('/staff/?page_size=2000').then(r => rows(r).map(s => {
-        const name = `${s.first_name} ${s.last_name}`;
+      refApi.services().then(r => rowsOf(r.data).map(s => ({ icon: 'calendar', kind: 'Gardes', label: s.name, to: `/gardes?service=${encodeURIComponent(s.name)}` }))),
+      withStaff ? staffApi.list({ page_size: 2000 }).then(r => rowsOf(r.data).map(s => {
+        const name = personName(s);
         return { icon: 'people', kind: 'Soignant', label: name, to: `/soignants?q=${encodeURIComponent(name)}` };
       })) : [],
     ]).then(lists => setOthers(lists.flat())).catch(() => setOthers([]));

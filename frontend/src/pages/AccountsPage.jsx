@@ -1,103 +1,64 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { accountsApi, staffApi } from '../api/endpoints';
+import FormModal, { Field, SelectField } from '../components/FormModal';
 import { ROLE_LABEL, useAuth } from '../hooks/useAuth';
+import { useFetch } from '../hooks/useFetch';
+import { useForm } from '../hooks/useForm';
+import { personName, rowsOf } from '../lib/rows';
+
+const ROLES = Object.entries(ROLE_LABEL).map(([id, name]) => ({ id, name }));
 
 function AccountModal({ account, onClose, onSaved }) {
-  const isNew = !account;
-  const [staffList, setStaffList] = useState([]);
-  const [form, setForm] = useState({
+  const { data } = useFetch(() => staffApi.list());
+  const { form, bind } = useForm({
     username: account?.username || '', password: '',
     role: account?.role || 'soignant', staff: account?.staff || '',
   });
-  const [saving, setSaving] = useState(false);
-  const [err, setErr]       = useState(null);
-
-  useEffect(() => {
-    staffApi.list().then(r => setStaffList(r.data.results || r.data)).catch(e => setErr(e.message));
-  }, []);
-
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-
-  const save = async (e) => {
-    e.preventDefault();
-    setSaving(true); setErr(null);
-    const data = { username: form.username };
-    if (form.password) data.password = form.password;
-    if (!account?.is_superuser) Object.assign(data, { role: form.role, staff: form.staff || null });
-    try {
-      await (isNew ? accountsApi.create(data) : accountsApi.update(account.id, data));
-      onSaved();
-    } catch (e) { setErr(e.message); setSaving(false); }
+  const submit = () => {
+    const values = { username: form.username };
+    if (form.password) values.password = form.password;
+    if (!account?.is_superuser) Object.assign(values, { role: form.role, staff: form.staff || null });
+    return account ? accountsApi.update(account.id, values) : accountsApi.create(values);
   };
+  const needsStaff = form.role === 'soignant';
 
   return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <form className="modal" onSubmit={save}>
-        <div className="modal-title">{isNew ? 'Nouveau compte' : `Modifier ${account.username}`}</div>
-        {err && <div className="alert alert-error" role="alert">{err}</div>}
-        <div className="form-row">
-          <label className="form-label" htmlFor="acc-user">Identifiant</label>
-          <input id="acc-user" required autoComplete="off" value={form.username}
-            onChange={e => set('username', e.target.value)}/>
-        </div>
-        <div className="form-row">
-          <label className="form-label" htmlFor="acc-pass">
-            {isNew ? 'Mot de passe' : 'Nouveau mot de passe (vide = inchangé)'}
-          </label>
-          <input id="acc-pass" type="password" autoComplete="new-password" required={isNew}
-            value={form.password} onChange={e => set('password', e.target.value)}/>
-        </div>
-        {!account?.is_superuser && (
-          <>
-            <div className="form-row">
-              <label className="form-label" htmlFor="acc-role">Profil</label>
-              <select id="acc-role" value={form.role} onChange={e => set('role', e.target.value)}>
-                {Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </div>
-            <div className="form-row">
-              <label className="form-label" htmlFor="acc-staff">
-                Fiche soignant {form.role === 'soignant' ? '(obligatoire)' : '(facultatif)'}
-              </label>
-              <select id="acc-staff" value={form.staff} required={form.role === 'soignant'}
-                onChange={e => set('staff', e.target.value)}>
-                <option value="">— Aucune —</option>
-                {staffList.map(s => <option key={s.id} value={s.id}>{s.first_name} {s.last_name}</option>)}
-              </select>
-            </div>
-          </>
-        )}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button>
-          <button className="btn btn-primary" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>
-        </div>
-      </form>
-    </div>
+    <FormModal title={account ? `Modifier ${account.username}` : 'Nouveau compte'} submit={submit} onClose={onClose} onSaved={onSaved}>
+      <Field id="acc-user" label="Identifiant"><input id="acc-user" required autoComplete="off" {...bind('username')}/></Field>
+      <Field id="acc-pass" label={account ? 'Nouveau mot de passe (vide = inchangé)' : 'Mot de passe'}>
+        <input id="acc-pass" type="password" autoComplete="new-password" required={!account} {...bind('password')}/>
+      </Field>
+      {!account?.is_superuser && (
+        <>
+          <Field id="acc-role" label="Profil">
+            <select id="acc-role" {...bind('role')}>{ROLES.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+          </Field>
+          <SelectField id="acc-staff" label={`Fiche soignant ${needsStaff ? '(obligatoire)' : '(facultatif)'}`} empty="— Aucune —"
+            required={needsStaff} options={rowsOf(data).map(s => ({ id: s.id, name: personName(s) }))} {...bind('staff')}/>
+        </>
+      )}
+    </FormModal>
   );
 }
 
 export default function AccountsPage() {
   const { user } = useAuth();
-  const [items, setItems] = useState([]);
+  const { data, error: loadError, reload } = useFetch(() => accountsApi.list());
   const [modal, setModal] = useState(null);
-  const [error, setError] = useState(null);
-
-  const load = useCallback(() => accountsApi.list()
-    .then(r => { setItems(r.data.results || r.data); setError(null); })
-    .catch(e => setError(e.message)), []);
-
-  useEffect(() => { load(); }, [load]);
+  const [actionError, setError] = useState(null);
+  const error = actionError || loadError;
 
   const toggle = async (a) => {
     if (a.is_active && !confirm(`Désactiver le compte ${a.username} ?`)) return;
-    try { await accountsApi.update(a.id, { is_active: !a.is_active }); load(); }
+    setError(null);
+    try { await accountsApi.update(a.id, { is_active: !a.is_active }); reload(); }
     catch (e) { setError(e.message); }
   };
 
   return (
     <div>
       {modal && <AccountModal account={modal === 'new' ? null : modal} onClose={() => setModal(null)}
-        onSaved={() => { setModal(null); load(); }}/>}
+        onSaved={() => { setModal(null); reload(); }}/>}
       <div className="page-header">
         <div>
           <div className="page-title">Comptes</div>
@@ -110,7 +71,7 @@ export default function AccountsPage() {
         <table className="hp-table">
           <thead><tr><th>Identifiant</th><th>Profil</th><th>Fiche soignant</th><th>Statut</th><th></th></tr></thead>
           <tbody>
-            {items.map(a => (
+            {rowsOf(data).map(a => (
               <tr key={a.id}>
                 <td data-label="Identifiant" style={{fontWeight:500}}>{a.username}</td>
                 <td data-label="Profil">{ROLE_LABEL[a.role] || 'Aucun accès'}</td>

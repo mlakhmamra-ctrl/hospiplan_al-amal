@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { assignmentsApi } from '../api/endpoints';
 import { addDays, dayLabel, hour, isoDay, PERIODS, periodOfShift, wallDate } from '../lib/dates';
+import { rowsOf } from '../lib/rows';
 import Icon from './Icon';
 import Person from './Person';
 
@@ -11,7 +12,7 @@ function ShiftDetail({ shift, onClose, onRemove }) {
 
   useEffect(() => {
     assignmentsApi.list({ shift: shift.id })
-      .then(r => setTeam((r.data.results || r.data).filter(a => a.shift === shift.id)))
+      .then(r => setTeam(rowsOf(r.data).filter(a => a.shift === shift.id)))
       .catch(e => setError(e.message));
     const esc = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', esc);
@@ -60,7 +61,7 @@ function Chip({ shift, mine, onOpen }) {
   );
 }
 
-export default function ShiftCalendar({ monday, day, onDay, shifts, mine, onRemove }) {
+export default function ShiftCalendar({ monday, day, onDay, shifts, mine, onRemove, canRemove }) {
   const [openId, setOpenId] = useState(null);
   const [close] = useState(() => () => setOpenId(null));
   const days = [...Array(7)].map((_, i) => addDays(monday, i));
@@ -79,7 +80,7 @@ export default function ShiftCalendar({ monday, day, onDay, shifts, mine, onRemo
 
   return (
     <>
-      {open && <ShiftDetail shift={open} onClose={close} onRemove={onRemove}/>}
+      {open && <ShiftDetail shift={open} onClose={close} onRemove={canRemove(open) ? onRemove : null}/>}
       <div className="calendar" role="table" aria-label="Gardes de la semaine">
         <div className="cal-row cal-head" role="row">
           <div role="columnheader" className="cal-unit">Unité</div>

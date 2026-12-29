@@ -1,166 +1,84 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import api from '../api/client';
 import { refApi, staffCertsApi } from '../api/endpoints';
-import MoreRows from '../components/MoreRows';
-import { useAuth } from '../hooks/useAuth';
-import TeamToggle from '../components/TeamToggle';
-import { useTeam } from '../hooks/useTeam';
+import FormModal, { Field, SelectField } from '../components/FormModal';
+import ListCard from '../components/ListCard';
 import Person from '../components/Person';
+import TeamToggle from '../components/TeamToggle';
+import { useAuth } from '../hooks/useAuth';
+import { useFetch } from '../hooks/useFetch';
+import { useForm } from '../hooks/useForm';
+import { useEditableStaff, useTeam } from '../hooks/useTeam';
+import { certStatus, SOON_DAYS } from '../lib/certifications';
+import { shortDate, today } from '../lib/dates';
+import { matches, rowsOf } from '../lib/rows';
 
-const fmtDate = (d) => {
-  if(!d) return '—';
-  return new Date(d).toLocaleDateString('fr-FR');
-};
-
-const DAY = 86400000;
-const SOON_DAYS = 60;
-const isoDate = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
-
-// Une certification n'est plus valable le jour même de son expiration (règle du planning)
-const certStatus = (sc) => {
-  if (!sc.expiration_date) return 'valid';
-  const today = isoDate(new Date());
-  if (sc.expiration_date <= today) return 'expired';
-  return (new Date(sc.expiration_date) - new Date(today)) / DAY <= SOON_DAYS ? 'soon' : 'valid';
-};
 const STATUS = {
   valid:   ['badge-teal', 'Valide'],
   soon:    ['badge-amber', 'Expire bientôt'],
   expired: ['badge-red', 'Expirée'],
 };
 
-function CertModal({ renew, onClose, onSaved }) {
-  const [staffList, setStaffList] = useState([]);
-  const [certList, setCertList]   = useState([]);
-  const [form, setForm] = useState({
-    staff: renew?.staff || '', certification: renew?.certification || '',
-    obtained_date: isoDate(new Date()), expiration_date: ''
-  });
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState(null);
-
-  useEffect(() => {
-    if (renew) return;
-    api.get('/staff/?page_size=2000&is_active=true').then(r => setStaffList(r.data.results || r.data || []));
-    refApi.certifs().then(r => setCertList(r.data.results || r.data || []));
-  }, [renew]);
-
-  const save = async () => {
-    if(!form.staff || !form.certification || !form.obtained_date) {
-      setErr("Soignant, certification et date d'obtention requis."); return;
-    }
-    setSaving(true); setErr(null);
-    try {
-      const dates = { obtained_date: form.obtained_date, expiration_date: form.expiration_date || null };
-      if (renew) await staffCertsApi.update(renew.id, dates);
-      else await staffCertsApi.create({ staff: form.staff, certification: form.certification, ...dates });
-      onSaved();
-    } catch(e) {
-      setErr(e.message);
-      setSaving(false);
-    }
+function CertModal({ renew, staff, certifications, onClose, onSaved }) {
+  const { form, bind } = useForm({ staff: '', certification: '', obtained_date: today(), expiration_date: '' });
+  const submit = () => {
+    const dates = { obtained_date: form.obtained_date, expiration_date: form.expiration_date || null };
+    return renew ? staffCertsApi.update(renew.id, dates) : staffCertsApi.create({ ...form, ...dates });
   };
-
   return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-title">{renew ? 'Renouveler après formation' : 'Attribuer une certification'}</div>
-        {err && <div className="alert alert-error">{err}</div>}
-        
-        {renew ? (
-          <div className="alert alert-info">{renew.staff_name} — {renew.certification_name}</div>
-        ) : (
-          <>
-            <div className="form-row">
-              <label className="form-label">Soignant</label>
-              <select value={form.staff} onChange={e => setForm({...form, staff: e.target.value})}>
-                <option value="">— Sélectionner —</option>
-                {staffList.map(s => <option key={s.id} value={s.id}>{s.first_name} {s.last_name}</option>)}
-              </select>
-            </div>
-
-            <div className="form-row">
-              <label className="form-label">Certification</label>
-              <select value={form.certification} onChange={e => setForm({...form, certification: e.target.value})}>
-                <option value="">— Sélectionner —</option>
-                {certList.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-          </>
-        )}
-
-        <div className="grid-form" style={{'--cols':'1fr 1fr'}}>
-          <div className="form-row">
-            <label className="form-label">Date d'obtention</label>
-            <input type="date" value={form.obtained_date} onChange={e => setForm({...form, obtained_date: e.target.value})}/>
-          </div>
-          <div className="form-row">
-            <label className="form-label">Expiration (facultatif)</label>
-            <input type="date" value={form.expiration_date} onChange={e => setForm({...form, expiration_date: e.target.value})}/>
-          </div>
-        </div>
-
-        <div className="form-actions">
-          <button className="btn btn-ghost" onClick={onClose}>Annuler</button>
-          <button className="btn btn-primary" onClick={save} disabled={saving}>
-            {saving ? 'Enregistrement…' : renew ? 'Renouveler' : 'Attribuer'}
-          </button>
-        </div>
+    <FormModal title={renew ? 'Renouveler après formation' : 'Attribuer une certification'} action={renew ? 'Renouveler' : 'Attribuer'}
+      submit={submit} onClose={onClose} onSaved={onSaved}>
+      {renew ? <div className="alert alert-info">{renew.staff_name} — {renew.certification_name}</div> : (
+        <>
+          <SelectField id="ce-staff" label="Soignant" required options={staff} {...bind('staff')}/>
+          <SelectField id="ce-cert" label="Certification" required options={certifications} {...bind('certification')}/>
+        </>
+      )}
+      <div className="grid-form" style={{ '--cols': '1fr 1fr' }}>
+        <Field id="ce-from" label="Date d'obtention"><input id="ce-from" type="date" required {...bind('obtained_date')}/></Field>
+        <Field id="ce-to" label="Expiration (facultatif)"><input id="ce-to" type="date" min={form.obtained_date} {...bind('expiration_date')}/></Field>
       </div>
-    </div>
+    </FormModal>
   );
 }
 
 export default function CertificationsPage() {
-  const scope = useTeam();
-  const { query } = scope;
-  const [limit, setLimit] = useState(50);
   const { isManager } = useAuth();
-  const [modal, setModal] = useState(null);   // 'new' ou la certification à renouveler
-  const [certs, setCerts] = useState([]);
-  const [staffCerts, setStaffCerts] = useState([]);
-  const [search, setSearch] = useState('');
+  const { params: teamParams, ...scope } = useTeam();
+  const { staff, canEdit } = useEditableStaff();
+  const catalogue = useFetch(() => refApi.certifs());
+  const owned = useFetch(() => staffCertsApi.list(teamParams), scope.team);
   const [params] = useSearchParams();
-  const [status, setStatus] = useState(() => params.get('statut') in STATUS ? params.get('statut') : '');
+  const [status, setStatus] = useState(() => (params.get('statut') in STATUS ? params.get('statut') : ''));
+  const [search, setSearch] = useState('');
+  const [limit, setLimit] = useState(50);
+  const [modal, setModal] = useState(null);   // 'new' ou la certification à renouveler
   const [newCert, setNewCert] = useState('');
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-
-  const load = useCallback(() => Promise.all([refApi.certifs(), staffCertsApi.list(query)])
-    .then(([ref, owned]) => {
-      setCerts(ref.data.results || ref.data || []);
-      setStaffCerts(owned.data.results || owned.data || []);
-      setError(null);
-    })
-    .catch(e => setError(e.message))
-    .finally(() => setLoading(false)), [query]);
-
-  useEffect(() => { load(); }, [load]);
+  const certs = rowsOf(catalogue.data);
 
   const remove = async (sc) => {
     if (!confirm(`Retirer « ${sc.certification_name} » à ${sc.staff_name} ?`)) return;
-    try { await staffCertsApi.remove(sc.id); load(); }
+    try { await staffCertsApi.remove(sc.id); setError(null); owned.reload(); }
     catch (e) { setError(e.message); }
   };
-
   const addCert = async (e) => {
     e.preventDefault();
-    try { await refApi.addCertif(newCert.trim()); setNewCert(''); load(); }
-    catch (e) { setError(e.message); }
+    try { await refApi.addCertif(newCert.trim()); setNewCert(''); setError(null); catalogue.reload(); }
+    catch (err) { setError(err.message); }
   };
 
-  const rows = staffCerts.map(sc => ({ ...sc, status: certStatus(sc) }));
+  const rows = rowsOf(owned.data).map(sc => ({ ...sc, status: certStatus(sc) }));
   const count = (s) => rows.filter(r => r.status === s).length;
   const shown = rows.filter(r =>
     (!status || r.status === status) &&
-    `${r.staff_name} ${r.certification_name}`.toLowerCase().includes(search.toLowerCase()));
+    matches(`${r.staff_name} ${r.certification_name}`, search));
 
   return (
     <div>
       {modal && (
-        <CertModal renew={modal === 'new' ? null : modal} onClose={() => setModal(null)}
-          onSaved={() => { setModal(null); load(); }}/>
+        <CertModal renew={modal === 'new' ? null : modal} staff={staff} certifications={certs} onClose={() => setModal(null)}
+          onSaved={() => { setModal(null); owned.reload(); }}/>
       )}
 
       <div className="page-header">
@@ -183,11 +101,9 @@ export default function CertificationsPage() {
         </select>
       </div>
 
-      <div className="card" style={{padding:0}}>
-        {loading ? (
-          <div className="skeleton" style={{height:100}} />
-        ) : (
-          <><table className="hp-table">
+      <ListCard loading={owned.loading && !owned.data} error={owned.error} total={shown.length} shown={limit}
+        onMore={() => setLimit(l => l + 100)} empty="Aucune certification trouvée">
+        <table className="hp-table">
             <thead>
               <tr><th>Soignant</th><th>Certification</th><th>Obtenue le</th><th>Expire le</th><th>Statut</th><th></th></tr>
             </thead>
@@ -196,11 +112,11 @@ export default function CertificationsPage() {
                 <tr key={sc.id}>
                   <td data-label="Soignant"><Person name={sc.staff_name}/></td>
                   <td data-label="Certification">{sc.certification_name}</td>
-                  <td data-label="Obtenue le">{fmtDate(sc.obtained_date)}</td>
-                  <td data-label="Expire le">{fmtDate(sc.expiration_date)}</td>
+                  <td data-label="Obtenue le">{shortDate(sc.obtained_date)}</td>
+                  <td data-label="Expire le">{shortDate(sc.expiration_date)}</td>
                   <td data-label="Statut"><span className={`badge ${STATUS[sc.status][0]}`}>{STATUS[sc.status][1]}</span></td>
                   <td style={{textAlign:'right', whiteSpace:'nowrap'}}>
-                    {isManager && (
+                    {canEdit(sc.staff) && (
                       <>
                         <button className="btn btn-ghost btn-sm" onClick={() => setModal(sc)}>Renouveler</button>{' '}
                         <button className="btn btn-danger btn-sm" onClick={() => remove(sc)}>Retirer</button>
@@ -209,12 +125,9 @@ export default function CertificationsPage() {
                   </td>
                 </tr>
               ))}
-              {shown.length === 0 && <tr><td colSpan="6" style={{textAlign:'center', padding:32, color:'var(--muted)'}}>Aucune certification trouvée</td></tr>}
             </tbody>
-          </table>
-<MoreRows total={shown.length} shown={limit} onMore={() => setLimit(l => l + 100)}/></>
-        )}
-      </div>
+        </table>
+      </ListCard>
 
       <div className="card" style={{marginTop:24}}>
         <div className="card-title" style={{marginBottom:16}}>Référentiel des certifications</div>

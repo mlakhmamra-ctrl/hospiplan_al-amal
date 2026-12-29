@@ -1,26 +1,14 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vitest/config';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
-  base: process.env.VITE_DEMO_MODE === 'true' ? '/hospiplan_al-amal/' : process.env.VITE_BASE || '/',
+  // La démo est publiée dans un sous-dossier de GitHub Pages
+  base: mode === 'demo' ? '/hospiplan_al-amal/' : process.env.VITE_BASE || '/',
   server: {
     port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: false,   // garde l'hôte d'origine, requis par la protection CSRF
-        secure: false,
-        configure: (proxy, _options) => {
-          proxy.on('error', (err, _req, _res) => {
-            console.log('proxy error', err);
-          });
-          proxy.on('proxyReq', (proxyReq, req, _res) => {
-            // Log incoming request
-            // console.log('Proxying:', req.method, req.url);
-          });
-        },
-      }
-    }
-  }
-})
+    // changeOrigin : false garde l'hôte d'origine, requis par la protection CSRF
+    proxy: { '/api': { target: 'http://localhost:8000', changeOrigin: false } },
+  },
+  test: { environment: 'jsdom', globals: true, setupFiles: './src/tests/setup.js' },
+}));

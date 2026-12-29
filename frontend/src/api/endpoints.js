@@ -14,7 +14,7 @@ export const accountsApi = {
 };
 
 export const staffCertsApi = {
-  list:   (query = '') => api.get(`/staff-certifications/?page_size=10000${query}`),
+  list:   (params) => api.get('/staff-certifications/', { params: { page_size: 10000, ...params } }),
   create: (data)  => api.post('/staff-certifications/', data),
   update: (id, d) => api.patch(`/staff-certifications/${id}/`, d),
   remove: (id)    => api.delete(`/staff-certifications/${id}/`),
@@ -50,6 +50,14 @@ export const staffApi = {
   create: (data)   => api.post('/staff/', data),
   update: (id, d)  => api.patch(`/staff/${id}/`, d),
   remove: (id)     => api.delete(`/staff/${id}/`),
+  addRole:     (data) => api.post('/staff-roles/', data),
+  addContract: (data) => api.post('/contracts/', data),
+  addService:  (data) => api.post('/service-assignments/', data),
+};
+
+export const planningApi = {
+  generate: (data)        => api.post('/plannings/generate/', data),
+  save:     (assignments) => api.post('/plannings/save/', { assignments }),
 };
 
 export const shiftsApi = {
@@ -74,6 +82,7 @@ export const absencesApi = {
 
 export const refApi = {
   roles:        () => api.get('/roles/'),
+  contractTypes: () => api.get('/contract-types/'),
   services:     () => api.get('/services/'),
   careUnits:    (p) => api.get('/care-units/', { params: p }),
   shiftTypes:   () => api.get('/shift-types/'),

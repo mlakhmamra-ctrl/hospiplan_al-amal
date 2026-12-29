@@ -4,6 +4,8 @@ export const wallDate = (value) => new Date(value.slice(0, 16));
 export const isoDay = (d) => d.toLocaleDateString('sv-SE');   // AAAA-MM-JJ
 export const parseDay = (iso) => new Date(`${iso}T12:00`);
 export const addDays = (d, n) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
+export const today = () => isoDay(new Date());
+export const shortDate = (iso) => (iso ? parseDay(iso.slice(0, 10)).toLocaleDateString('fr-FR') : '—');
 export const mondayOf = (d) => addDays(d, -((d.getDay() + 6) % 7));
 
 export const hour = (value) => value.slice(11, 16).replace(':00', ' h').replace(':', ' h ').replace(/^0/, '');

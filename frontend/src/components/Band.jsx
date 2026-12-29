@@ -14,8 +14,8 @@ export function Kpi({ label, value, unit, note, alert, to }) {
   const Box = to ? Link : 'div';
   return (
     <Box className={`kpi ${alert ? 'alert-kpi' : ''}`} to={to}>
-      <span className="kpi-value">{value}{unit && <small> {unit}</small>}</span>
       <span className="kpi-label">{label}</span>
+      <span className="kpi-value">{value}{unit && <small> {unit}</small>}</span>
       {note && <span className="kpi-note">{note}</span>}
     </Box>
   );

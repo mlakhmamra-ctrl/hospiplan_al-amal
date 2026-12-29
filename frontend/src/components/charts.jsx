@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { spreadLabels, ticksFor, wrapLabel } from '../lib/chart';
 import { number } from '../lib/report';
 
 /** Info-bulle qui suit le pointeur. */
@@ -47,36 +48,108 @@ export function DayCards({ rows, byWeek, selected, onSelect }) {
   );
 }
 
-/** Courbe d'un taux jusqu'à 100 % : rows = [{ key, label, title, value, detail }], value nul s'il n'y a rien. */
-export function RateLine({ rows, selected, onSelect }) {
+/** Cadre commun : graduations, zone de tracé, bandes cliquables et noms de l'axe horizontal. */
+function Plot({ rows, ticks, yTitle, xTitle, selected, onSelect, children }) {
   const [bind, tip] = useTip();
-  const known = rows.map((r, i) => ({ ...r, i })).filter(r => r.value != null);
-  if (known.length === 0) return <p className="empty">Aucune garde sur cette période.</p>;
-  const low = Math.max(0, Math.min(80, Math.floor((Math.min(...known.map(r => r.value)) - 5) / 20) * 20));
-  const x = (i) => (i + 0.5) / rows.length * 100;
-  const y = (v) => (100 - v) / (100 - low) * 100;
-  const path = known.map(r => `${x(r.i)} ${y(r.value)}`).join(' L');
-  const step = Math.ceil(rows.length / 14);
-  const worst = known.reduce((a, r) => (r.value < a.value ? r : a));
+  const step = Math.ceil(rows.length / 8);
   return (
-    <div className="rate">
-      <div className="rate-axis" aria-hidden="true">{[100, (100 + low) / 2, low].map(v => <span key={v}>{number(v)} %</span>)}</div>
-      <div className="rate-plot">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 0H100M0 50H100M0 100H100" className="rate-grid"/>
-          <path d={`M${x(known[0].i)} 100 L${path} L${x(known.at(-1).i)} 100Z`} className="rate-fill"/>
-          <path d={`M${path}`} className="rate-line"/>
-        </svg>
-        <div className="rate-points">
+    <div className="plot">
+      <span className="plot-y-title" aria-hidden="true">{yTitle}</span>
+      <div className="plot-axis" aria-hidden="true">{ticks.map(v => <span key={v} style={{ bottom: `${v / ticks.at(-1) * 100}%` }}>{number(v, 1)}</span>)}</div>
+      <div className="plot-area">
+        {ticks.map(v => <i key={v} className="plot-grid" style={{ bottom: `${v / ticks.at(-1) * 100}%` }}/>)}
+        {children}
+        <div className="plot-hits">
           {rows.map(r => (
-            <button key={r.key} aria-pressed={selected === r.key} aria-label={`${r.title} : ${r.detail}`} className={dimmed(selected, r.key)}
-              onClick={() => onSelect(r.key)} {...bind(<><b>{r.title}</b><span>{r.detail}</span></>)}>
-              {r.value != null && <i style={{ top: `${y(r.value)}%` }}>{r.key === worst.key && r.value < 100 && <b>{number(r.value, 1)} %</b>}</i>}
-            </button>
+            <button key={r.key} aria-pressed={selected === r.key} aria-label={`${r.title} : ${r.detail}`}
+              onClick={() => onSelect(r.key)} {...bind(<><b>{r.title}</b><span>{r.detail}</span></>)}/>
           ))}
         </div>
       </div>
-      <div className="rate-labels" aria-hidden="true">{rows.map((r, i) => <span key={r.key} className={rows.length > 7 && i % (step * 3) ? 'minor' : ''}>{i % step === 0 ? r.label : ''}</span>)}</div>
+      <div className="plot-labels" aria-hidden="true">{rows.map((r, i) => <span key={r.key}>{i % step === 0 && <em>{r.label}</em>}</span>)}</div>
+      <span className="plot-x-title" aria-hidden="true">{xTitle}</span>
+      {tip}
+    </div>
+  );
+}
+
+/** Courbes en aires : series = [{ key, color }] de l'arrière vers l'avant, rows = [{ key, label, title, detail, [série]: valeur }]. */
+export function AreaChart({ rows, series, ...plot }) {
+  const ticks = ticksFor(Math.max(...rows.flatMap(r => series.map(s => r[s.key]))));
+  const x = (i) => (i + 0.5) / rows.length * 100;
+  const y = (v) => 100 - v / ticks.at(-1) * 100;
+  return (
+    <Plot rows={rows} ticks={ticks} {...plot}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {series.map(s => {
+          const line = rows.map((r, i) => `${x(i)} ${y(r[s.key])}`).join(' L');
+          return (
+            <g key={s.key} style={{ color: s.color }}>
+              <path d={`M${x(0)} 100 L${line} L${x(rows.length - 1)} 100Z`} className="area"/>
+              <path d={`M${line}`} className="line"/>
+            </g>
+          );
+        })}
+      </svg>
+      {plot.selected != null && <i className="plot-mark" style={{ left: `${x(rows.findIndex(r => r.key === plot.selected))}%` }}/>}
+    </Plot>
+  );
+}
+
+/** Colonnes avec leur valeur au-dessus : rows = [{ key, label, title, detail, value }]. */
+export function ColumnChart({ rows, ...plot }) {
+  const ticks = ticksFor(Math.max(...rows.map(r => r.value)));
+  return (
+    <Plot rows={rows} ticks={ticks} {...plot}>
+      <div className="columns" aria-hidden="true">
+        {rows.map(r => (
+          <div key={r.key} className={dimmed(plot.selected, r.key)}>
+            <i style={{ height: `${r.value / ticks.at(-1) * 100}%` }}>{(r.value > 0 || rows.length < 15) && <b>{number(r.value)}</b>}</i>
+          </div>
+        ))}
+      </div>
+    </Plot>
+  );
+}
+
+/** Anneau dont chaque part porte son nom et sa valeur : rows = [{ key, label, value, color, title }]. */
+export function LabelDonut({ rows, selected, onSelect }) {
+  const [bind, tip] = useTip();
+  const filled = rows.filter(r => r.value > 0);
+  const total = filled.reduce((n, r) => n + r.value, 0);
+  if (total === 0) return <p className="empty">Aucune donnée pour cette sélection.</p>;
+  const W = 400, H = 236, cx = W / 2, cy = H / 2, R = 72;
+  const arcs = filled.reduce((all, r) => {
+    const from = all.length ? all.at(-1).to : 0, to = from + r.value / total * 100;
+    const angle = (from + to) / 100 * Math.PI - Math.PI / 2, dx = Math.cos(angle), dy = Math.sin(angle);
+    return [...all, { ...r, lines: wrapLabel(r.label), from, to, right: dx >= 0, ax: cx + dx * (R + 18), ay: cy + dy * (R + 18), y: cy + dy * (R + 32) }];
+  }, []);
+  const labels = [true, false].flatMap(side => {
+    const list = arcs.filter(a => a.right === side), tall = list.some(a => a.lines.length > 1);
+    return spreadLabels(list, tall ? 41 : 28, 14, H - (tall ? 31 : 18));
+  });
+  return (
+    <div className="label-donut">
+      <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Répartition">
+        {arcs.map(a => (
+          <circle key={a.key} cx={cx} cy={cy} r={R} pathLength="100" className={dimmed(selected, a.key)} style={{ stroke: a.color }}
+            strokeDasharray={`${Math.max(a.to - a.from - 0.5, 0.4)} 100`} strokeDashoffset={-a.from} transform={`rotate(-90 ${cx} ${cy})`}
+            onClick={() => onSelect(a.key)} {...bind(a.title)}/>
+        ))}
+        {labels.map(a => {
+          const lx = cx + (a.right ? 1 : -1) * (R + 34), tx = lx + (a.right ? 4 : -4);
+          return (
+            <g key={a.key} className={`callout ${dimmed(selected, a.key)}`} role="button" tabIndex={0} aria-pressed={selected === a.key} aria-label={a.title}
+              onClick={() => onSelect(a.key)} onKeyDown={e => ['Enter', ' '].includes(e.key) && (e.preventDefault(), onSelect(a.key))}>
+              <path d={`M${a.ax} ${a.ay} L${lx - (a.right ? 6 : -6)} ${a.y} L${lx} ${a.y}`}/>
+              <text x={tx} y={a.y} textAnchor={a.right ? 'start' : 'end'}>
+                {a.lines.map((l, i) => <tspan key={l} x={tx} dy={i * 13}>{l}</tspan>)}
+                <tspan x={tx} dy="13" className="callout-value">{number(a.value)} ({Math.round(a.value / total * 100)} %)</tspan>
+              </text>
+            </g>
+          );
+        })}
+      </svg>
       {tip}
     </div>
   );
@@ -139,29 +212,6 @@ export function Treemap({ rows, selected, onSelect }) {
           <span>{r.label}</span><b>{number(r.value)}</b>{r.note && <small>{r.note}</small>}
         </button>
       ))}
-      {tip}
-    </div>
-  );
-}
-
-/** Matrice : rows = [{ key, label, total, cells: [{ value, title }] }], plus la case est orange, plus il manque de monde. */
-export function Matrix({ rows, columns, corner, selected, onSelect }) {
-  const [bind, tip] = useTip();
-  return (
-    <div className="table-scroll">
-      <table className="matrix">
-        <thead><tr><th scope="col">{corner}</th>{columns.map(c => <th scope="col" key={c}>{c}</th>)}</tr></thead>
-        <tbody>
-          {rows.map(r => (
-            <tr key={r.key} className={`${r.total ? 'total' : dimmed(selected, r.key)}`}>
-              <th scope="row">{r.total ? r.label : <button aria-pressed={selected === r.key} onClick={() => onSelect(r.key)}>{r.label}</button>}</th>
-              {r.cells.map((c, i) => (
-                <td key={i} {...bind(c.title)} style={{ '--heat': c.value == null ? 0 : Math.min((100 - c.value) * 1.3, 65) }}>{c.value == null ? '–' : `${Math.floor(c.value)} %`}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
       {tip}
     </div>
   );
