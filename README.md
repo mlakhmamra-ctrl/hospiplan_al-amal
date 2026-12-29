@@ -13,27 +13,26 @@
 
 ---
 
-## 🚀 Installation Rapide (Docker)
+## 🚀 Installation rapide (Docker)
 
-Le moyen le plus simple de lancer le projet complet est d'utiliser **Docker Compose** :
-
-1.  **Préparation des variables d'environnement** :
+1.  **Créer le fichier des mots de passe** : copiez `.env.example` sous le nom `.env`, à la racine du projet, puis remplissez `DB_PASSWORD` et `SECRET_KEY`. Sans eux, l'application refuse de démarrer. Pour obtenir une valeur aléatoire :
     ```bash
-    cp backend/.env.example backend/.env
+    docker run --rm python:3.11-slim python -c "import secrets; print(secrets.token_hex(32))"
     ```
+    > Le fichier `.env` ne doit jamais être envoyé sur GitHub (il est déjà dans `.gitignore`).
 
-2.  **Lancement des conteneurs** :
+2.  **Lancer l'application** :
     ```bash
-    docker-compose up --build
+    docker compose up --build -d
     ```
+    Au premier lancement, PostgreSQL charge `SQL HOSPIPLAN.sql` : les tables et un hôpital de démonstration (190 soignants, 90 jours de gardes à partir du jour de l'installation).
+    > Ce fichier n'est chargé que si le volume PostgreSQL est neuf. Il **supprime et recrée** toutes les tables métier : ne le rejouez pas sur une base contenant des données à conserver.
 
-3.  **Données de démonstration** :
-    Au premier lancement, PostgreSQL charge `SQL HOSPIPLAN.sql` (tables et données), puis les migrations Django s'exécutent. Pour ajouter une semaine de gardes à pourvoir par l'auto-planning et créer un administrateur :
+3.  **Créer un administrateur** :
     ```bash
-    docker exec -it hospiplan_api python manage.py seed_data
     docker exec -it hospiplan_api python manage.py createsuperuser
     ```
-    > Le fichier SQL n'est chargé que si le volume PostgreSQL est neuf. Il **supprime et recrée** toutes les tables métier : ne le rejouez pas sur une base contenant des données à conserver.
+    Pour ajouter un service de Chirurgie avec une semaine de gardes à pourvoir par l'auto-planning : `docker exec hospiplan_api python manage.py seed_data`.
 
 4.  **Connexion et profils** :
     Connectez-vous avec le compte créé par `createsuperuser`, puis créez les autres dans la page **Comptes**.
@@ -41,15 +40,14 @@ Le moyen le plus simple de lancer le projet complet est d'utiliser **Docker Comp
     | Profil | Droits |
     |---|---|
     | Administrateur | Tout, y compris les comptes et les fiches soignants |
-    | Cadre de santé | Gardes, affectations, absences, certifications, formations et auto-planning |
+    | Cadre de santé | Gardes, affectations, absences, certifications, inscriptions et auto-planning **des services qu'il dirige** ; lecture du reste. Un cadre qui ne dirige aucun service gère tout l'hôpital |
     | Soignant | Consultation du planning, de ses absences et de ses certifications ; demandes d'inscription et attestations de formation |
 
     **Formations** : une inscription confirmée crée une absence « Formation » qui bloque le planning. À la clôture d'une session, les présents reçoivent une attestation et leur certification est attribuée ou renouvelée.
 
 5.  **Accès aux services** :
     - **Interface Web (Frontend)** : [http://localhost:5173](http://localhost:5173)
-    - **API (Backend)** : [http://localhost:8002/api/](http://localhost:8002/api/)
-    - **Admin Django** : [http://localhost:8002/admin/](http://localhost:8002/admin/)
+    - **API (Backend)** : [http://localhost:8002/api/](http://localhost:8002/api/), depuis cet ordinateur seulement
 
 ---
 
@@ -67,7 +65,7 @@ psql -U postgres -d hospiplan -f "SQL HOSPIPLAN.sql"
 ### 2. Configuration du Backend
 ```bash
 cd backend
-cp .env.example .env   # puis adapter DB_HOST=localhost et DB_PASSWORD
+cp .env.example .env   # puis remplir DB_PASSWORD
 python -m venv venv
 source venv/bin/activate  # Ou venv\Scripts\activate sur Windows
 pip install -r requirements.txt
@@ -86,19 +84,36 @@ npm run dev
 
 ---
 
-## 🌍 Déploiement (Phase 2 - Optionnel)
+## ✅ Tests et qualité
 
-Le déploiement recommandé pour ce projet est :
+```bash
+# Serveur (PostgreSQL doit être lancé)
+cd backend
+pip install -r requirements-dev.txt
+ruff check .
+python manage.py test
 
-- **Frontend** : [Vercel](https://vercel.com/) (Connecté au dépôt GitHub).
-- **Backend** : [Render.com](https://render.com/) ou [Railway.app](https://railway.app/).
-- **Base de données** : PostgreSQL hébergé sur [Supabase](https://supabase.com/) ou Render.
+# Interface
+cd frontend
+npm run lint
+npm test
+```
 
-**Configuration Vercel** : 
-1. Importez le dossier `frontend` comme projet Vercel.
-2. Ajoutez la variable d'environnement `VITE_API_URL` pointant vers l'URL de votre API déployée.
+GitHub lance ces contrôles à chaque envoi (`.github/workflows/tests.yml`), avec une recherche des failles connues dans les bibliothèques.
 
-> La connexion utilise un cookie de session : le frontend et l'API doivent être servis sur le **même domaine**, comme avec `render.yaml` ou Docker Compose. Un frontend Vercel appelant une API sur un autre domaine ne pourra pas se connecter.
+**Mettre à jour les bibliothèques** : les versions sont fixées dans `backend/requirements.txt` et `frontend/package-lock.json`. Changez-les, relancez les tests, puis enregistrez les deux fichiers.
+
+---
+
+## 🌍 Mise en ligne
+
+`render.yaml` décrit l'installation complète sur [Render](https://render.com/) : une base PostgreSQL et une image qui sert l'interface et l'API à la même adresse, en HTTPS. La clé secrète et le mot de passe de la base y sont créés automatiquement.
+
+Sur votre propre serveur, utilisez Docker Compose derrière un serveur HTTPS, avec dans `.env` : `HTTPS=True` et `ALLOWED_HOSTS=votre-domaine`.
+
+> La connexion utilise un cookie de session : l'interface et l'API doivent être servies sur le **même domaine**. Un frontend Vercel qui appelle une API sur un autre domaine ne pourra pas se connecter.
+
+Avant une utilisation réelle, prévoyez une sauvegarde régulière de la base (`pg_dump`).
 
 ---
 
@@ -106,7 +121,8 @@ Le déploiement recommandé pour ce projet est :
 
 Le moteur `engine_ga.py` implémente un **Algorithme Génétique** qui :
 - Génère des populations de plannings.
-- Calcule un **Fitness Score** basé sur 9 contraintes (Repose minimum, certifications, équité).
+- Refuse toute affectation qui enfreint l'une des 9 règles impératives (absence, chevauchement, repos, heures, nuits, certifications…).
+- Calcule un **score de qualité** : équité de la charge, nuits d'affilée et préférences.
 - Effectue des mutations pour sortir des optimums locaux.
 - Optimise les performances avec un cache en mémoire vive.
 
@@ -117,7 +133,9 @@ Le moteur `engine_ga.py` implémente un **Algorithme Génétique** qui :
 ```text
 ├── backend/          # Django API & Moteur GA
 ├── frontend/         # Interface React
+├── SQL HOSPIPLAN.sql # Tables et hôpital de démonstration
 ├── docker-compose.yml # Orchestration Docker
+├── render.yaml       # Mise en ligne sur Render
 └── README.md         # Documentation principale
 ```
 
@@ -127,4 +145,5 @@ Le moteur `engine_ga.py` implémente un **Algorithme Génétique** qui :
 - [x] Versionnement propre via Git.
 - [x] Dockerisation (Compose + Dockerfiles).
 - [x] Documentation d'installation complète.
-- [ ] Déploiement Cloud (En cours).
+- [x] Tests automatiques du serveur et de l'interface.
+- [ ] Déploiement Cloud (configuration prête, à lancer).

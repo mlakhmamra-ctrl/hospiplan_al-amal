@@ -1,30 +1,43 @@
-# HospiPlan — Backend Django Phase 2
+# HospiPlan : serveur (Django)
 
 ## Prérequis
-- Python 3.11+
-- PostgreSQL 14+ avec `SQL HOSPIPLAN.sql` (à la racine du dépôt) déjà chargé
+- Python 3.11 ou plus récent
+- PostgreSQL 14 ou plus récent, avec une base `hospiplan` où `SQL HOSPIPLAN.sql` (racine du dépôt) est déjà chargé
 
-## Installation
+## Installation sans Docker
 
 ```bash
 cd backend
 python -m venv venv
 source venv/bin/activate        # Windows : venv\Scripts\activate
-pip install -r requirements.txt
-
-# Copier et remplir les variables d'environnement
-cp .env.example .env
-# → éditer DB_NAME, DB_USER, DB_PASSWORD, DB_HOST
-
-# Appliquer les migrations Django (tables Phase 1 déjà là → rien à créer)
+pip install -r requirements-dev.txt
+cp .env.example .env            # puis remplir DB_PASSWORD
 python manage.py migrate
-
-# Créer un superutilisateur (optionnel, pour /admin)
 python manage.py createsuperuser
-
-# Lancer le serveur de développement
 python manage.py runserver
 ```
+
+`DEBUG=True` est réservé au développement. Sans cette ligne, le serveur exige une `SECRET_KEY` d'au moins 50 caractères et le HTTPS.
+
+## Contrôles
+
+```bash
+ruff check .
+python manage.py test
+```
+
+Les tests créent puis suppriment leur propre base : vos données ne sont pas touchées.
+
+## Organisation de `api/`
+
+| Fichier | Rôle |
+|---|---|
+| `models.py` | Tables existantes de `SQL HOSPIPLAN.sql` (non gérées par Django), comptes et formations |
+| `serializers.py` | Lecture et validation des données |
+| `permissions.py` | Droits par rôle et services dirigés par un cadre |
+| `constraints.py` | Les 9 règles impératives et l'enregistrement d'une affectation |
+| `engine_ga.py`, `soft_constraints.py` | Auto-planning et score de qualité |
+| `*_views.py` | Routes, une famille par fichier |
 
 ## Endpoints API
 
