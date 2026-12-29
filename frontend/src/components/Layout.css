@@ -427,6 +427,7 @@ a.task:hover { color: var(--brand); }
 .login-form { width: 400px; max-width: 100%; padding: 36px; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
 .login-form h1 { margin: 22px 0 4px; font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
 .login-form .page-sub { margin-bottom: 26px; }
+.login-form .check-row { margin-bottom: 16px; font-size: 14px; cursor: pointer; }
 .login-form .btn { width: 100%; margin-top: 6px; padding: 10px; }
 
 /* ── Attestation (toujours sur papier blanc) ── */

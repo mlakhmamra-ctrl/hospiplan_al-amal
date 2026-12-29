@@ -7,6 +7,7 @@ export default function LoginPage() {
   const { setUser } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr]   = useState(null);
 
@@ -31,14 +32,15 @@ export default function LoginPage() {
         {err && <div className="alert alert-error" role="alert">{err}</div>}
         <div className="form-row">
           <label className="form-label" htmlFor="username">Identifiant</label>
-          <input id="username" autoComplete="username" autoFocus required
+          <input id="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck="false" autoFocus required
             value={username} onChange={e => setUsername(e.target.value)}/>
         </div>
         <div className="form-row">
           <label className="form-label" htmlFor="password">Mot de passe</label>
-          <input id="password" type="password" autoComplete="current-password" required
+          <input id="password" type={shown ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="none" required
             value={password} onChange={e => setPassword(e.target.value)}/>
         </div>
+        <label className="check-row"><input type="checkbox" checked={shown} onChange={e => setShown(e.target.checked)}/>Afficher le mot de passe</label>
         <button className="btn btn-primary" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</button>
       </form>
     </div>

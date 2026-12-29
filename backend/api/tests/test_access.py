@@ -98,6 +98,15 @@ class AccessTests(PlanningTestCase):
         self.assertEqual(client.get('/api/staff/').status_code, 200)
         self.assertEqual(self.call(client, 'post', '/api/plannings/save/'), 403)   # sans jeton CSRF
 
+    def test_login_accepts_a_capital_letter_and_a_copied_space(self):
+        self.account('cadre')
+        for username, password, code in (
+                ('Cadre ', self.PASSWORD + ' ', 200),
+                ('cadre', self.PASSWORD.upper(), 400),
+                ('cadr', self.PASSWORD, 400)):
+            body = {'username': username, 'password': password}
+            self.assertEqual(self.call(Client(), 'post', '/api/auth/login/', body), code, body)
+
     def test_login_attempts_are_limited(self):
         body = {'username': 'admin', 'password': 'faux'}
         codes = [self.call(Client(), 'post', '/api/auth/login/', body) for _ in range(11)]

@@ -65,11 +65,15 @@ class LoginView(APIView):
     throttle_classes = [LoginThrottle]
 
     def post(self, request):
-        user = authenticate(
-            request,
-            username=str(request.data.get('username', '')).strip(),
-            password=str(request.data.get('password', '')),
-        )
+        username = str(request.data.get('username', '')).strip()
+        password = str(request.data.get('password', ''))
+        # Les téléphones mettent une majuscule au début de l'identifiant
+        same_name = list(User.objects.filter(username__iexact=username).values_list('username', flat=True)[:2])
+        if len(same_name) == 1:
+            username = same_name[0]
+        user = authenticate(request, username=username, password=password)
+        if user is None and password != password.strip():   # espace copiée avec le mot de passe
+            user = authenticate(request, username=username, password=password.strip())
         if user is None or get_role(user) is None:
             return Response({'detail': 'Identifiant ou mot de passe incorrect.'}, status=400)
         login(request, user)

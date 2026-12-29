@@ -24,7 +24,7 @@ describe('connexion', () => {
     serve({ 'POST /auth/login/': { status: 400, data: { detail: 'Identifiant ou mot de passe incorrect.' } } });
     show(<LoginPage/>);
     await userEvent.type(screen.getByLabelText(/identifiant/i), 'x');
-    await userEvent.type(screen.getByLabelText(/mot de passe/i), 'y');
+    await userEvent.type(screen.getByLabelText('Mot de passe'), 'y');
     await userEvent.click(screen.getByRole('button', { name: /se connecter/i }));
     expect(await screen.findByText(/incorrect/)).toBeVisible();
   });
