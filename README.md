@@ -113,7 +113,7 @@ Démonstration en ligne : [hospiplan.vercel.app](https://hospiplan.vercel.app)
 
 1. Créer une base Neon, y charger `SQL HOSPIPLAN.sql`, puis lancer `python manage.py migrate` et `python manage.py createcachetable` avec les variables ci-dessous.
 2. Dans le projet Vercel, définir pour *Production* : `DATABASE_URL`, `SECRET_KEY`, `ALLOWED_HOSTS=.vercel.app`, `DEBUG=False`, `HTTPS=True` et `CACHE_TABLE=cache_connexion`.
-3. Déployer avec `vercel deploy --prod`. Vercel ne lance pas les migrations : relancer `migrate` après un changement de la base.
+3. Relier le dépôt GitHub au projet Vercel : chaque envoi sur `main` met le site à jour. Vercel ne lance pas les migrations : relancer `migrate` après un changement de la base.
 
 **Render** : `render.yaml` décrit l'installation complète sur [Render](https://render.com/) : une base PostgreSQL et une image qui sert l'interface et l'API à la même adresse, en HTTPS. La clé secrète et le mot de passe de la base y sont créés automatiquement.
 
