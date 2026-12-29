@@ -771,225 +771,207 @@ INSERT INTO rule (name, description, rule_type, value, unit, valid_from, valid_t
     ('Durée légale normale',         'Durée légale sans dérogation',        'NORMAL_WEEKLY_HOURS',       35,'hours',  '2020-01-01',NULL);
 
 -- =============================================================================
--- SECTION 3 — DONNÉES BULK (500 soignants supplémentaires, IDs 21 à 520)
+-- SECTION 3 — HÔPITAL DE DÉMONSTRATION (dates calculées à partir d'aujourd'hui)
+-- 170 soignants de plus, puis 90 jours de gardes et un planning qui respecte
+-- les règles : repos, heures du contrat, nuits, absences et préférences.
 -- =============================================================================
 
--- 3.1 Soignants
-INSERT INTO staff (first_name, last_name, email, phone, is_active, hire_date)
-SELECT
-    CASE (gs%10) WHEN 0 THEN 'Mohamed' WHEN 1 THEN 'Fatima'  WHEN 2 THEN 'Ahmed'
-                 WHEN 3 THEN 'Khadija' WHEN 4 THEN 'Youssef' WHEN 5 THEN 'Layla'
-                 WHEN 6 THEN 'Omar'    WHEN 7 THEN 'Nadia'   WHEN 8 THEN 'Hassan'
-                 ELSE 'Sara' END,
-    'Bulk_'||gs,
-    'bulk'||gs||'@hospiplan.ma',
-    '066'||LPAD(gs::TEXT,7,'0'),
-    (RANDOM()>0.05),
-    CURRENT_DATE-(RANDOM()*3650)::INT
-FROM generate_series(21,520) AS gs;
+SELECT setseed(0.42);   -- même tirage à chaque installation
 
--- 3.2 Rôles
+-- 3.1 Soignants : effectif à compléter dans chaque service
+CREATE TEMP TABLE nouveau ON COMMIT PRESERVE ROWS AS
+WITH
+femmes AS (SELECT unnest(string_to_array('Amina,Khadija,Salma,Sanaa,Imane,Leila,Naima,Siham,Hanane,Ghita,Kenza,Mariam,Rajaa,Souad,Wafae,Ikram,Btissam,Latifa,Chaimae,Dounia', ',')) AS prenom),
+hommes AS (SELECT unnest(string_to_array('Mohamed,Ahmed,Hamza,Yassine,Anas,Bilal,Driss,Ilyas,Khalid,Mustapha,Nabil,Othmane,Reda,Samir,Walid,Younes,Zakaria,Adil,Brahim,Jamal', ',')) AS prenom),
+noms AS (SELECT unnest(string_to_array('Bennani,Berrada,Bennis,El Idrissi,Chafik,Daoudi,Ouazzani,Fassi Fihri,Guessous,Hajji,Jabri,Kabbaj,Lamrani,Mernissi,Naciri,Ouali,Qadiri,Rahmouni,Sebti,Skalli,Tahiri,Touzani,Yacoubi,Ziani,Zerouali,Benjelloun,Bouzidi,Chraibi,El Khattabi,El Ouafi,Hilali,Kadiri,Lahbabi,Mekouar,Saadi,Slaoui,Tounsi,Wahbi,Amrani,Belghiti', ',')) AS nom),
+identites AS (
+    SELECT prenom, nom, femme, ROW_NUMBER() OVER (PARTITION BY femme ORDER BY md5(prenom||nom)) AS rang
+    FROM (SELECT prenom, true AS femme FROM femmes UNION ALL SELECT prenom, false FROM hommes) p CROSS JOIN noms
+),
+places AS (
+    SELECT sv.id AS service_id, n,
+        CASE WHEN sv.name='Maternité'
+            THEN (ARRAY['Sage-Femme','IDE','Sage-Femme','Aide-Soignant','Médecin','Sage-Femme'])[1+n%6]
+            ELSE (ARRAY['IDE','Aide-Soignant','IDE','Médecin','IDE','Aide-Soignant'])[1+n%6] END AS role
+    FROM (VALUES ('Urgences',50),('Cardiologie',23),('Pédiatrie',24),
+                 ('Maternité',24),('Réanimation',38),('Médecine Générale',11)) AS e(nom,effectif)
+    JOIN service sv ON sv.name=e.nom
+    CROSS JOIN LATERAL generate_series(1,e.effectif) AS n
+),
+tirage AS (
+    SELECT *, ROW_NUMBER() OVER (PARTITION BY femme ORDER BY service_id,n) AS rang
+    FROM (SELECT *, role='Sage-Femme' OR n%5<3 AS femme FROM places) p
+)
+SELECT 20+ROW_NUMBER() OVER (ORDER BY t.service_id,t.n) AS id, i.prenom, i.nom, t.role, t.service_id,
+       CURRENT_DATE-(120+(RANDOM()*3400)::INT) AS embauche, RANDOM() AS contrat
+FROM tirage t JOIN identites i USING (femme,rang);
+
+INSERT INTO staff (id, first_name, last_name, email, phone, is_active, hire_date)
+SELECT id, prenom, nom, LOWER(REPLACE(prenom||'.'||nom,' ',''))||'@hospi.ma',
+       '0662'||LPAD(id::TEXT,6,'0'), true, embauche
+FROM nouveau;
+SELECT setval(pg_get_serial_sequence('staff','id'), (SELECT MAX(id) FROM staff));
+
+-- 3.2 Rôles, contrats et services
 INSERT INTO staff_role (staff_id, role_id)
-SELECT s.id,
-    CASE WHEN (s.id%10) IN (0,1,2)   THEN (SELECT id FROM role WHERE name='Médecin')
-         WHEN (s.id%10) IN (3,4,5,6) THEN (SELECT id FROM role WHERE name='IDE')
-         WHEN (s.id%10) IN (7,8)     THEN (SELECT id FROM role WHERE name='Aide-Soignant')
-         ELSE                              (SELECT id FROM role WHERE name='Sage-Femme') END
-FROM staff s WHERE s.id BETWEEN 21 AND 520;
-
-INSERT INTO staff_role (staff_id, role_id)
-SELECT s.id,(SELECT id FROM role WHERE name='Formateur')
-FROM staff s WHERE s.id BETWEEN 21 AND 520 AND (s.id%7=0)
-ON CONFLICT DO NOTHING;
-
--- 3.3 Contrats
-INSERT INTO contract (staff_id, contract_type_id, start_date, end_date, workload_percent)
-SELECT s.id,
-    CASE WHEN (s.id%10) IN (0,1,2,3,4,5,6) THEN (SELECT id FROM contract_type WHERE name='CDI')
-         WHEN (s.id%10) IN (7,8)            THEN (SELECT id FROM contract_type WHERE name='CDD')
-         WHEN (s.id%20=9)                    THEN (SELECT id FROM contract_type WHERE name='Intérim')
-         ELSE                                    (SELECT id FROM contract_type WHERE name='Vacation') END,
-    s.hire_date,
-    CASE WHEN (s.id%5=0) THEN s.hire_date+INTERVAL '2 years' ELSE NULL END,
-    CASE WHEN (s.id%10=3) THEN 80 ELSE 100 END
-FROM staff s WHERE s.id BETWEEN 21 AND 520;
+SELECT n.id, r.id FROM nouveau n JOIN role r ON r.name=n.role;
 
 INSERT INTO contract (staff_id, contract_type_id, start_date, end_date, workload_percent)
-SELECT s.id,(SELECT id FROM contract_type WHERE name='CDI'),
-    s.hire_date+INTERVAL '2 years'+INTERVAL '1 day',NULL,100
-FROM staff s WHERE s.id BETWEEN 21 AND 520 AND (s.id%5=0);
+SELECT n.id, ct.id, n.embauche, NULL, CASE WHEN n.contrat BETWEEN 0.78 AND 0.88 THEN 80 ELSE 100 END
+FROM nouveau n
+JOIN contract_type ct ON ct.name=CASE WHEN n.contrat<0.88 THEN 'CDI' WHEN n.contrat<0.96 THEN 'CDD' ELSE 'Intérim' END;
 
--- 3.4 Certifications
--- AFGSU1 permanent
-INSERT INTO staff_certification (staff_id, certification_id, obtained_date, expiration_date)
-SELECT s.id,(SELECT id FROM certification WHERE name='AFGSU Niveau 1'),
-    s.hire_date+INTERVAL '3 months',NULL
-FROM staff s WHERE s.id BETWEEN 21 AND 520;
-
--- ✅ RCP avec GREATEST : expiration_date toujours > obtained_date
-INSERT INTO staff_certification (staff_id, certification_id, obtained_date, expiration_date)
-SELECT s.id,
-    (SELECT id FROM certification WHERE name='Réanimation Cardio-Pulmonaire (RCP)'),
-    s.hire_date+INTERVAL '3 months',
-    CASE WHEN (s.id%10=0)
-        THEN GREATEST(
-            s.hire_date+INTERVAL '3 months'+INTERVAL '1 day',
-            CURRENT_DATE+((RANDOM()*30)::INT||' days')::INTERVAL
-        )
-        ELSE s.hire_date+INTERVAL '3 months'+INTERVAL '5 years'
-    END
-FROM staff s WHERE s.id BETWEEN 21 AND 520;
-
--- Défibrillateur (60%)
-INSERT INTO staff_certification (staff_id, certification_id, obtained_date, expiration_date)
-SELECT s.id,(SELECT id FROM certification WHERE name='Manipulation Défibrillateur'),
-    s.hire_date+INTERVAL '6 months',
-    s.hire_date+INTERVAL '6 months'+INTERVAL '5 years'
-FROM staff s WHERE s.id BETWEEN 21 AND 520 AND (s.id%10)<6;
-
--- AFGSU2 pour les Médecins
-INSERT INTO staff_certification (staff_id, certification_id, obtained_date, expiration_date)
-SELECT s.id,(SELECT id FROM certification WHERE name='AFGSU Niveau 2'),
-    s.hire_date+INTERVAL '9 months',NULL
-FROM staff s
-JOIN staff_role sr ON sr.staff_id=s.id
-JOIN role r ON r.id=sr.role_id
-WHERE s.id BETWEEN 21 AND 520 AND r.name='Médecin';
-
--- Réanimation Avancée (Médecins, 30%)
-INSERT INTO staff_certification (staff_id, certification_id, obtained_date, expiration_date)
-SELECT DISTINCT s.id,(SELECT id FROM certification WHERE name='Réanimation Avancée'),
-    s.hire_date+INTERVAL '18 months',
-    s.hire_date+INTERVAL '18 months'+INTERVAL '8 years'
-FROM staff s
-JOIN staff_role sr ON sr.staff_id=s.id
-JOIN role r ON r.id=sr.role_id
-WHERE s.id BETWEEN 21 AND 520 AND r.name='Médecin' AND (s.id%3=0);
-
--- Gestion Urgences Pédiatriques (20%)
-INSERT INTO staff_certification (staff_id, certification_id, obtained_date, expiration_date)
-SELECT DISTINCT s.id,(SELECT id FROM certification WHERE name='Gestion Urgences Pédiatriques'),
-    s.hire_date+INTERVAL '12 months',
-    s.hire_date+INTERVAL '12 months'+INTERVAL '7 years'
-FROM staff s WHERE s.id BETWEEN 21 AND 520 AND (s.id%5=0);
-
--- 3.5 Affectations aux services
 INSERT INTO staff_service_assignment (staff_id, service_id, start_date, end_date)
-SELECT s.id,
-    CASE WHEN (s.id%10) IN (0,1,2) THEN (SELECT id FROM service WHERE name='Urgences')
-         WHEN (s.id%10) IN (3,4)   THEN (SELECT id FROM service WHERE name='Cardiologie')
-         WHEN (s.id%10) IN (5,6)   THEN (SELECT id FROM service WHERE name='Pédiatrie')
-         WHEN (s.id%10)=7          THEN (SELECT id FROM service WHERE name='Maternité')
-         WHEN (s.id%10)=8          THEN (SELECT id FROM service WHERE name='Réanimation')
-         ELSE                           (SELECT id FROM service WHERE name='Médecine Générale') END,
-    s.hire_date,NULL
-FROM staff s WHERE s.id BETWEEN 21 AND 520;
+SELECT id, service_id, embauche, NULL FROM nouveau;
 
--- 3.6 Gardes sur 90 jours
-INSERT INTO shift (care_unit_id, shift_type_id, start_datetime, end_datetime, min_staff, max_staff)
-SELECT cu.id, sht.id,
-    (d.jour+sht.start_offset*INTERVAL '1 hour')::TIMESTAMP,
-    (d.jour+sht.end_offset*INTERVAL '1 hour')::TIMESTAMP,
-    CASE WHEN sv.criticality_level=3 THEN sht.min_s+1
-         WHEN sv.criticality_level=2 THEN sht.min_s
-         ELSE GREATEST(sht.min_s-1,1) END,
-    CASE WHEN sv.criticality_level=3 THEN sht.min_s+3
-         WHEN sv.criticality_level=2 THEN sht.min_s+2
-         ELSE sht.min_s+1 END
-FROM generate_series(CURRENT_DATE,CURRENT_DATE+INTERVAL '89 days',INTERVAL '1 day') AS d(jour)
-CROSS JOIN care_unit cu
-JOIN service sv ON sv.id=cu.service_id
-CROSS JOIN (VALUES
-    (1,7,15,2,'WEEKDAY'),(2,15,23,2,'WEEKDAY'),(3,23,31,1,'WEEKDAY'),
-    (4,7,19,2,'WEEKEND'),(5,19,31,1,'WEEKEND')
-) AS sht(id,start_offset,end_offset,min_s,day_type)
-JOIN shift_type st_real ON st_real.id=sht.id
-WHERE (sht.day_type='WEEKDAY' AND EXTRACT(ISODOW FROM d.jour) BETWEEN 1 AND 5)
-   OR (sht.day_type='WEEKEND' AND EXTRACT(ISODOW FROM d.jour) IN (6,7))
-ON CONFLICT DO NOTHING;
+-- 3.3 Certifications : presque toutes à jour, quelques-unes expirées ou à renouveler
+INSERT INTO staff_certification (staff_id, certification_id, obtained_date, expiration_date)
+SELECT id, certification_id, expire-1461, expire
+FROM (
+    SELECT n.id, c.id AS certification_id, CURRENT_DATE+(CASE
+        WHEN x.hasard<0.03 THEN -3-(x.hasard*1900)::INT
+        WHEN x.hasard<0.09 THEN 5+((x.hasard-0.03)*880)::INT
+        ELSE 70+((x.hasard-0.09)*1350)::INT END) AS expire
+    FROM nouveau n
+    JOIN certification c ON c.name IN (
+        CASE WHEN n.role IN ('Médecin','IDE') THEN 'AFGSU Niveau 2' ELSE 'AFGSU Niveau 1' END,
+        'Réanimation Cardio-Pulmonaire (RCP)',
+        CASE WHEN n.id%3=0 THEN 'Hygiène Hospitalière Avancée' END,
+        CASE WHEN n.id%4=0 THEN 'Manipulation Défibrillateur' END)
+    CROSS JOIN LATERAL (SELECT RANDOM() AS hasard, n.id, c.id) x
+) t;
 
--- 3.7 Affectations bulk
-INSERT INTO shift_assignment (shift_id, staff_id)
-SELECT DISTINCT sh.id,s.id
-FROM shift sh
-JOIN care_unit cu ON cu.id=sh.care_unit_id
-JOIN service sv   ON sv.id=cu.service_id
-JOIN staff_service_assignment ssa
-    ON ssa.service_id=sv.id
-   AND ssa.start_date<=CAST(sh.start_datetime AS DATE)
-   AND (ssa.end_date IS NULL OR ssa.end_date>=CAST(sh.start_datetime AS DATE))
-JOIN staff s    ON s.id=ssa.staff_id AND s.is_active=true
-JOIN contract c ON c.staff_id=s.id AND c.end_date IS NULL
-WHERE s.id BETWEEN 21 AND 520
-  AND (sh.id+s.id)%GREATEST(sh.min_staff*3,4)<sh.min_staff
-  AND NOT EXISTS (
-      SELECT 1 FROM absence a WHERE a.staff_id=s.id
-      AND a.start_date<=CAST(sh.start_datetime AS DATE)
-      AND COALESCE(a.actual_end_date,a.expected_end_date)>=CAST(sh.start_datetime AS DATE)
-  )
-ON CONFLICT (shift_id,staff_id) DO NOTHING;
+-- Les 20 premiers soignants : renouvellement de ce qui a expiré depuis 2026
+UPDATE staff_certification SET expiration_date=CURRENT_DATE+200+(staff_id*37)%700
+WHERE staff_id<=20 AND staff_id%7<>0 AND expiration_date<CURRENT_DATE+60;
 
--- 3.8 Absences bulk
+-- 3.4 Absences
 INSERT INTO absence (staff_id, absence_type_id, start_date, expected_end_date, actual_end_date, is_planned)
-SELECT s.id,
-    CASE (s.id%10)
-        WHEN 5 THEN (SELECT id FROM absence_type WHERE name='Maladie')
-        WHEN 6 THEN (SELECT id FROM absence_type WHERE name='Maladie')
-        WHEN 7 THEN (SELECT id FROM absence_type WHERE name='Maladie')
-        WHEN 8 THEN (SELECT id FROM absence_type WHERE name='Formation')
-        WHEN 9 THEN (SELECT id FROM absence_type WHERE name='Accident du Travail')
-        ELSE        (SELECT id FROM absence_type WHERE name='Congé Annuel') END,
-    CURRENT_DATE+((s.id%30)||' days')::INTERVAL,
-    CURRENT_DATE+((s.id%30)+3+(s.id%18))::INT*INTERVAL '1 day',
-    NULL,
-    (s.id%10) NOT IN (5,6,7,9)
-FROM staff s WHERE s.id BETWEEN 21 AND 520 AND (s.id%10=0 OR s.id%13=0);
+SELECT a.id, t.id, a.debut, a.debut+a.duree, NULL, a.motif<>'Maladie'
+FROM (
+    SELECT id, motif,
+        CURRENT_DATE+(CASE WHEN rang<=8 THEN -(rang%4) ELSE 4+(rang*2)%78 END)::INT AS debut,
+        (CASE motif WHEN 'Maladie' THEN 4+rang%5 WHEN 'Formation' THEN 1+rang%3 ELSE 6+(rang%3)*4 END)::INT AS duree
+    FROM (
+        SELECT id, rang, CASE WHEN rang<=4 OR rang%11=0 THEN 'Maladie' WHEN rang%6=0 THEN 'Formation' ELSE 'Congé Annuel' END AS motif
+        FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY md5(id::TEXT)) AS rang FROM nouveau) r WHERE rang<=30
+    ) m
+) a JOIN absence_type t ON t.name=a.motif;
 
--- 3.9 Charge patiente bulk (90 jours)
-INSERT INTO patient_load (care_unit_id, date, patient_count, occupancy_rate)
-SELECT cu.id, d.jour,
-    GREATEST(1,ROUND(sv.bed_capacity*(
-        0.40+0.30*SIN(EXTRACT(DOY FROM d.jour)*0.1+cu.id)
-        +CASE WHEN sv.name='Urgences' AND EXTRACT(ISODOW FROM d.jour) IN (6,7) THEN 0.20 ELSE 0.0 END
-        +0.15*(2*RANDOM()-1)
-    )/cu_count.nb_unites)::INT),
-    ROUND((GREATEST(1,ROUND(sv.bed_capacity*(
-        0.40+0.30*SIN(EXTRACT(DOY FROM d.jour)*0.1+cu.id)
-        +CASE WHEN sv.name='Urgences' AND EXTRACT(ISODOW FROM d.jour) IN (6,7) THEN 0.20 ELSE 0.0 END
-        +0.15*(2*RANDOM()-1)
-    )/cu_count.nb_unites)::INT)*cu_count.nb_unites::NUMERIC/sv.bed_capacity*100)::NUMERIC,1)
-FROM generate_series(CURRENT_DATE-INTERVAL '30 days',CURRENT_DATE+INTERVAL '59 days',INTERVAL '1 day') AS d(jour)
+-- 3.5 Gardes : la veille (pour que la garde de nuit en cours existe) et 90 jours
+INSERT INTO shift (care_unit_id, shift_type_id, start_datetime, end_datetime, min_staff, max_staff)
+SELECT cu.id, st.id,
+    d.jour+h.debut*INTERVAL '1 hour',
+    d.jour+h.fin*INTERVAL '1 hour',
+    CASE sv.criticality_level WHEN 3 THEN h.effectif+1 WHEN 2 THEN h.effectif ELSE GREATEST(h.effectif-1,1) END,
+    CASE sv.criticality_level WHEN 3 THEN h.effectif+3 WHEN 2 THEN h.effectif+2 ELSE h.effectif+1 END
+FROM generate_series(CURRENT_DATE-INTERVAL '1 day',CURRENT_DATE+INTERVAL '89 days',INTERVAL '1 day') AS d(jour)
 CROSS JOIN care_unit cu
 JOIN service sv ON sv.id=cu.service_id
-JOIN (SELECT service_id,COUNT(*) AS nb_unites FROM care_unit GROUP BY service_id) cu_count
-    ON cu_count.service_id=cu.service_id
+JOIN (VALUES
+    ('Matin 7h-15h',7,15,2,false),('Après-midi 15h-23h',15,23,2,false),('Garde de Nuit 23h-7h',23,31,1,false),
+    ('Week-end Jour',7,19,2,true),('Week-end Nuit',19,31,1,true)
+) AS h(type,debut,fin,effectif,weekend) ON h.weekend=(EXTRACT(ISODOW FROM d.jour)>5)
+JOIN shift_type st ON st.name=h.type
+ORDER BY d.jour,h.debut,cu.id;
+
+-- 3.6 Planning : chaque garde est confiée aux soignants disponibles les moins chargés.
+-- Environ 2 % des places restent vides, pour l'auto-planning.
+CREATE TEMP TABLE agenda ON COMMIT PRESERVE ROWS AS
+SELECT s.id AS staff_id, ssa.service_id,
+    ct.max_hours_per_week*c.workload_percent/100.0 AS plafond, ct.night_shift_allowed AS nuit_ok,
+    NULL::TIMESTAMP AS libre_a, NULL::DATE AS semaine, 0.0 AS heures_semaine, 0.0 AS heures_total,
+    NULL::DATE AS derniere_nuit, 0 AS nuits_suite, 0 AS weekends
+FROM staff s
+JOIN staff_service_assignment ssa ON ssa.staff_id=s.id AND ssa.end_date IS NULL
+JOIN contract c       ON c.staff_id=s.id AND c.end_date IS NULL
+JOIN contract_type ct ON ct.id=c.contract_type_id
+WHERE s.is_active;
+
+DO $$
+DECLARE
+    garde    RECORD;
+    choisis  INT[];
+    places   INT;
+BEGIN
+    FOR garde IN
+        SELECT sh.id, sh.start_datetime AS debut, sh.end_datetime AS fin, sh.min_staff, cu.service_id,
+               sh.start_datetime::DATE AS jour, DATE_TRUNC('week',sh.start_datetime)::DATE AS lundi,
+               EXTRACT(EPOCH FROM sh.end_datetime-sh.start_datetime)/3600 AS heures,
+               st.night_shift AS nuit, st.weekend_shift AS weekend, st.rest_hours_required AS repos
+        FROM shift sh
+        JOIN care_unit cu  ON cu.id=sh.care_unit_id
+        JOIN shift_type st ON st.id=sh.shift_type_id
+        WHERE sh.start_datetime>=CURRENT_DATE-1
+        ORDER BY sh.start_datetime,sh.id
+    LOOP
+        SELECT COUNT(*) INTO places FROM generate_series(1,garde.min_staff) WHERE RANDOM()>=0.02;
+
+        SELECT ARRAY_AGG(staff_id) INTO choisis FROM (
+            SELECT a.staff_id FROM agenda a
+            WHERE a.service_id=garde.service_id
+              AND (a.libre_a IS NULL OR a.libre_a<=garde.debut)
+              AND garde.heures+CASE WHEN a.semaine=garde.lundi THEN a.heures_semaine ELSE 0 END<=a.plafond
+              AND NOT (garde.nuit AND (NOT a.nuit_ok OR (a.derniere_nuit=garde.jour-1 AND a.nuits_suite>=3)))
+              AND NOT EXISTS (
+                  SELECT 1 FROM absence ab WHERE ab.staff_id=a.staff_id
+                  AND garde.jour BETWEEN ab.start_date AND COALESCE(ab.actual_end_date,ab.expected_end_date))
+              AND NOT EXISTS (
+                  SELECT 1 FROM preference p WHERE p.staff_id=a.staff_id AND p.is_hard_constraint
+                  AND garde.jour>=p.start_date AND (p.end_date IS NULL OR garde.jour<=p.end_date)
+                  AND ((p.type='REFUS_NUIT' AND garde.nuit) OR (p.type='REFUS_WEEKEND' AND garde.weekend)
+                       OR (p.type='REFUS_VENDREDI' AND EXTRACT(ISODOW FROM garde.jour)=5)))
+            ORDER BY CASE WHEN garde.weekend THEN a.weekends ELSE 0 END,
+                     NOT (garde.nuit AND a.derniere_nuit=garde.jour-1),   -- les nuits se suivent
+                     CASE WHEN a.semaine=garde.lundi THEN a.heures_semaine ELSE 0 END,
+                     a.heures_total, RANDOM()
+            LIMIT places
+        ) t;
+
+        INSERT INTO shift_assignment (shift_id, staff_id) SELECT garde.id, UNNEST(choisis);
+
+        UPDATE agenda SET
+            libre_a=garde.fin+garde.repos*INTERVAL '1 hour',
+            heures_semaine=garde.heures+CASE WHEN semaine=garde.lundi THEN heures_semaine ELSE 0 END,
+            semaine=garde.lundi,
+            heures_total=heures_total+garde.heures,
+            weekends=weekends+garde.weekend::INT,
+            nuits_suite=CASE WHEN NOT garde.nuit THEN 0 WHEN derniere_nuit=garde.jour-1 THEN nuits_suite+1 ELSE 1 END,
+            derniere_nuit=CASE WHEN garde.nuit THEN garde.jour END
+        WHERE staff_id=ANY(choisis);
+    END LOOP;
+END $$;
+
+DROP TABLE agenda;
+
+-- 3.7 Charge patiente (30 jours passés, 60 à venir)
+INSERT INTO patient_load (care_unit_id, date, patient_count, occupancy_rate)
+SELECT unite, jour, patients, ROUND(LEAST(100,patients*nb_unites*100.0/bed_capacity),1)
+FROM (
+    SELECT cu.id AS unite, d.jour::DATE AS jour, sv.bed_capacity, u.nb_unites,
+        GREATEST(1,ROUND(sv.bed_capacity/u.nb_unites::NUMERIC*(
+            0.60+0.20*SIN(EXTRACT(DOY FROM d.jour)*0.1+cu.id)
+            +CASE WHEN sv.name='Urgences' AND EXTRACT(ISODOW FROM d.jour)>5 THEN 0.15 ELSE 0 END
+            +0.10*(2*RANDOM()-1))::NUMERIC))::INT AS patients
+    FROM generate_series(CURRENT_DATE-INTERVAL '30 days',CURRENT_DATE+INTERVAL '59 days',INTERVAL '1 day') AS d(jour)
+    CROSS JOIN care_unit cu
+    JOIN service sv ON sv.id=cu.service_id
+    JOIN (SELECT service_id,COUNT(*) AS nb_unites FROM care_unit GROUP BY service_id) u ON u.service_id=cu.service_id
+) t
 ON CONFLICT (care_unit_id,date) DO NOTHING;
 
--- 3.10 Prêts inter-services bulk
+-- 3.8 Prêts inter-services des trois derniers mois
 INSERT INTO staff_loan (staff_id, from_service_id, to_service_id, start_date, end_date, reason)
-SELECT s.id, ssa.service_id,
-    CASE ((s.id+gs.mois)%6)
-        WHEN 0 THEN (SELECT id FROM service WHERE name='Urgences')
-        WHEN 1 THEN (SELECT id FROM service WHERE name='Cardiologie')
-        WHEN 2 THEN (SELECT id FROM service WHERE name='Pédiatrie')
-        WHEN 3 THEN (SELECT id FROM service WHERE name='Maternité')
-        WHEN 4 THEN (SELECT id FROM service WHERE name='Réanimation')
-        ELSE        (SELECT id FROM service WHERE name='Médecine Générale') END,
-    CURRENT_DATE-((gs.mois*30)+(s.id%20))::INT*INTERVAL '1 day',
-    CURRENT_DATE-((gs.mois*30)+(s.id%20))::INT*INTERVAL '1 day'+((7+(s.id%14))||' days')::INTERVAL,
+SELECT n.id, n.service_id, sv.id,
+    CURRENT_DATE-(m.mois*30+n.id%20)::INT,
+    CURRENT_DATE-(m.mois*30+n.id%20)::INT+7+(n.id%14)::INT,
     'Renfort ponctuel'
-FROM staff s
-CROSS JOIN (SELECT generate_series(1,3) AS mois) gs
-JOIN staff_service_assignment ssa ON ssa.staff_id=s.id AND ssa.end_date IS NULL
-WHERE s.id BETWEEN 21 AND 520 AND (s.id%15=0)
-  AND ssa.service_id<>CASE ((s.id+gs.mois)%6)
-      WHEN 0 THEN (SELECT id FROM service WHERE name='Urgences')
-      WHEN 1 THEN (SELECT id FROM service WHERE name='Cardiologie')
-      WHEN 2 THEN (SELECT id FROM service WHERE name='Pédiatrie')
-      WHEN 3 THEN (SELECT id FROM service WHERE name='Maternité')
-      WHEN 4 THEN (SELECT id FROM service WHERE name='Réanimation')
-      ELSE        (SELECT id FROM service WHERE name='Médecine Générale') END
-ON CONFLICT DO NOTHING;
+FROM nouveau n
+CROSS JOIN generate_series(1,3) AS m(mois)
+JOIN service sv ON sv.id=1+(n.id+m.mois)%6 AND sv.id<>n.service_id
+WHERE n.id%15=0;
+
+DROP TABLE nouveau;
 
 ANALYZE staff; ANALYZE staff_certification; ANALYZE shift;
 ANALYZE shift_assignment; ANALYZE absence; ANALYZE contract;
