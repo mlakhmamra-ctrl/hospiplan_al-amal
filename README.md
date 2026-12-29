@@ -107,11 +107,19 @@ GitHub lance ces contrôles à chaque envoi (`.github/workflows/tests.yml`), ave
 
 ## 🌍 Mise en ligne
 
-`render.yaml` décrit l'installation complète sur [Render](https://render.com/) : une base PostgreSQL et une image qui sert l'interface et l'API à la même adresse, en HTTPS. La clé secrète et le mot de passe de la base y sont créés automatiquement.
+Démonstration en ligne : [hospiplan.vercel.app](https://hospiplan.vercel.app)
+
+**Vercel et Neon (gratuits, usage non commercial)** : `vercel.json` met l'interface et l'API à la même adresse ; la base PostgreSQL est chez [Neon](https://neon.com/).
+
+1. Créer une base Neon, y charger `SQL HOSPIPLAN.sql`, puis lancer `python manage.py migrate` et `python manage.py createcachetable` avec les variables ci-dessous.
+2. Dans le projet Vercel, définir pour *Production* : `DATABASE_URL`, `SECRET_KEY`, `ALLOWED_HOSTS=.vercel.app`, `DEBUG=False`, `HTTPS=True` et `CACHE_TABLE=cache_connexion`.
+3. Déployer avec `vercel deploy --prod`. Vercel ne lance pas les migrations : relancer `migrate` après un changement de la base.
+
+**Render** : `render.yaml` décrit l'installation complète sur [Render](https://render.com/) : une base PostgreSQL et une image qui sert l'interface et l'API à la même adresse, en HTTPS. La clé secrète et le mot de passe de la base y sont créés automatiquement.
 
 Sur votre propre serveur, utilisez Docker Compose derrière un serveur HTTPS, avec dans `.env` : `HTTPS=True` et `ALLOWED_HOSTS=votre-domaine`.
 
-> La connexion utilise un cookie de session : l'interface et l'API doivent être servies sur le **même domaine**. Un frontend Vercel qui appelle une API sur un autre domaine ne pourra pas se connecter.
+> La connexion utilise un cookie de session : l'interface et l'API doivent être servies sur le **même domaine**.
 
 Avant une utilisation réelle, prévoyez une sauvegarde régulière de la base (`pg_dump`).
 
@@ -146,4 +154,4 @@ Le moteur `engine_ga.py` implémente un **Algorithme Génétique** qui :
 - [x] Dockerisation (Compose + Dockerfiles).
 - [x] Documentation d'installation complète.
 - [x] Tests automatiques du serveur et de l'interface.
-- [ ] Déploiement Cloud (configuration prête, à lancer).
+- [x] Déploiement Cloud (Vercel et Neon).
