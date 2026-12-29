@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Count
 from django.utils.dateparse import parse_date
 from rest_framework import generics, serializers, status
@@ -9,7 +10,7 @@ from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .constraints import assign, check_not_absent, on_days
+from .constraints import assign, check_assigned_staff, check_not_absent, on_days
 from .engine_ga import HospiGA, save_planning
 from .models import Shift, ShiftAssignment
 from .permissions import MANAGERS, managed_service_ids, require_service
@@ -21,6 +22,13 @@ from .serializers import (
 )
 
 MAX_PLANNING_DAYS = 92
+
+
+def violations_response(exc):
+    return Response(
+        {'error': 'Contrainte(s) dure(s) violée(s)', 'violations': exc.messages},
+        status=status.HTTP_409_CONFLICT,
+    )
 
 
 class PeriodMixin:
@@ -69,6 +77,10 @@ class ShiftListCreate(PeriodMixin, generics.ListCreateAPIView):
 
 
 class ShiftRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
+    # Changer l'un de ces champs peut rendre la garde impossible pour le personnel déjà affecté
+    RULE_FIELDS = {
+        'care_unit', 'shift_type', 'start_datetime', 'end_datetime', 'max_staff', 'required_certification_ids'}
+
     write_roles = MANAGERS
     queryset = Shift.objects.select_related('care_unit__service', 'shift_type')
 
@@ -83,7 +95,17 @@ class ShiftRetrieveUpdateDestroy(generics.RetrieveUpdateDestroyAPIView):
     def perform_update(self, serializer):
         if unit := serializer.validated_data.get('care_unit'):
             require_service(self.request.user, unit.service_id)
-        serializer.save()
+        recheck = self.RULE_FIELDS & serializer.validated_data.keys()
+        shift = serializer.save()
+        if recheck:
+            check_assigned_staff(Shift.objects.select_related('shift_type', 'care_unit__service').get(pk=shift.pk))
+
+    def update(self, request, *args, **kwargs):
+        try:
+            with transaction.atomic():
+                return super().update(request, *args, **kwargs)
+        except ValidationError as exc:
+            return violations_response(exc)
 
 
 class ShiftAssignmentListCreate(PeriodMixin, generics.ListCreateAPIView):
@@ -110,10 +132,7 @@ class ShiftAssignmentListCreate(PeriodMixin, generics.ListCreateAPIView):
         try:
             assignment = assign(staff.id, shift.id)
         except ValidationError as exc:
-            return Response(
-                {'error': 'Contrainte(s) dure(s) violée(s)', 'violations': exc.messages},
-                status=status.HTTP_409_CONFLICT,
-            )
+            return violations_response(exc)
         return Response(ShiftAssignmentSerializer(assignment).data, status=status.HTTP_201_CREATED)
 
 

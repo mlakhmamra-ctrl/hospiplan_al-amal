@@ -180,6 +180,24 @@ class ShiftTests(PlanningTestCase):
             self.assertEqual(self.client.patch(url, wrong, content_type='application/json').status_code, 400)
         self.assertEqual(stored(), ('2026-06-08 07:00:00', '2026-06-08 15:00:00'))
 
+    def test_moving_a_staffed_shift_rechecks_the_rules(self):
+        a, b = self.staff('a'), self.staff('b')
+        shift = self.shift(1, 7, min_staff=2)
+        kept = [ShiftAssignment.objects.create(staff=s, shift=shift).pk for s in (a, b)]
+        ShiftAssignment.objects.create(staff=a, shift=self.shift(2, 7))
+
+        def move(**body):
+            return self.client.patch(f'/api/shifts/{shift.id}/', body, content_type='application/json')
+
+        late = move(start_datetime='2027-06-08T20:00', end_datetime='2027-06-09T04:00')   # 3 h avant la suivante
+        self.assertEqual(late.status_code, 409)
+        self.assertIn('Repos', ' '.join(late.json()['violations']))
+        self.assertEqual(move(min_staff=1, max_staff=1).status_code, 409)
+        shift.refresh_from_db()
+        self.assertEqual((shift.start_datetime.hour, shift.min_staff), (7, 2))
+        self.assertEqual(move(start_datetime='2027-06-08T08:00').status_code, 200)
+        self.assertEqual(sorted(shift.assignments.values_list('pk', flat=True)), kept)
+
     def test_shift_list_does_not_query_per_shift(self):
         cert = Certification.objects.create(name='RCP')
         for day in range(6):

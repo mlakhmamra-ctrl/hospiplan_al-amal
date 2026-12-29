@@ -343,3 +343,26 @@ def assign(staff_id: int, shift_id: int) -> ShiftAssignment:
         if ShiftAssignment.objects.filter(staff=staff, shift=shift).exists():
             raise ValidationError(f"{staff} est déjà affecté(e) à cette garde.")
         return ShiftAssignment.objects.create(staff=staff, shift=shift)
+
+
+def check_assigned_staff(shift: Shift):
+    """
+    Après modification d'une garde : vérifie que chaque soignant déjà affecté
+    peut encore l'assurer. À appeler dans une transaction, annulée en cas d'erreur.
+    """
+    team = list(Staff.objects.select_for_update().filter(assignments__shift=shift).order_by('id'))
+    violations = []
+    if shift.max_staff is not None and len(team) > shift.max_staff:
+        violations.append(f"{len(team)} soignants sont déjà affectés, pour un maximum de {shift.max_staff}.")
+
+    # Les affectations sont retirées le temps du contrôle : la garde serait en conflit avec elle-même
+    savepoint = transaction.savepoint()
+    ShiftAssignment.objects.filter(shift=shift).delete()
+    for staff in team:
+        try:
+            check_all_hard_constraints(staff, shift)
+        except ValidationError as exc:
+            violations += [f"{staff} : {message}" for message in exc.messages]
+    transaction.savepoint_rollback(savepoint)
+    if violations:
+        raise ValidationError(violations)

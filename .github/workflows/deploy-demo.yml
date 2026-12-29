@@ -1,7 +1,6 @@
 name: Deploy public demo
+# À lancer à la main (onglet Actions), après avoir activé GitHub Pages dans les réglages du dépôt
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 permissions:
   contents: read
