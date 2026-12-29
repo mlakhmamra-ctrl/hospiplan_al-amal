@@ -1,16 +1,21 @@
+"""Réglages de HospiPlan. Chaque valeur sensible vient d'une variable d'environnement."""
+import tempfile
 from pathlib import Path
+
+import dj_database_url
 from decouple import Csv, config
 from django.core.exceptions import ImproperlyConfigured
-import dj_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 DEV_SECRET_KEY = 'django-insecure-hospiplan-dev-key-change-in-prod'
 SECRET_KEY = config('SECRET_KEY', default=DEV_SECRET_KEY)
-DEBUG = config('DEBUG', default=True, cast=bool)
-if not DEBUG and SECRET_KEY == DEV_SECRET_KEY:
-    raise ImproperlyConfigured('SECRET_KEY doit être définie en production.')
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(',')
+# Désactivé par défaut : un oubli de réglage ne doit pas ouvrir le mode développement
+DEBUG = config('DEBUG', default=False, cast=bool)
+if not DEBUG and (SECRET_KEY == DEV_SECRET_KEY or len(SECRET_KEY) < 50):
+    raise ImproperlyConfigured(
+        'SECRET_KEY doit être définie (50 caractères aléatoires au moins) quand DEBUG est désactivé.')
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -94,10 +99,21 @@ CORS_ALLOW_CREDENTIALS = True
 # Sessions et CSRF
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 SESSION_COOKIE_AGE = 12 * 60 * 60   # 12 heures
-SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = config('COOKIE_SECURE', default=not DEBUG, cast=bool)
-if not DEBUG:
+
+# HTTPS obligatoire en production ; HTTPS=False seulement pour un essai sur son propre ordinateur
+HTTPS = config('HTTPS', default=not DEBUG, cast=bool)
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = SECURE_SSL_REDIRECT = HTTPS
+if HTTPS:
     # L'hébergeur termine le HTTPS devant l'application
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_REDIRECT_EXEMPT = [r'^api/health/$']   # contrôle interne de l'hébergeur, en HTTP
+    SECURE_HSTS_SECONDS = 365 * 24 * 60 * 60
+
+# Compteur d'essais de connexion, partagé entre les processus du serveur
+CACHES = {'default': {
+    'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+    'LOCATION': config('CACHE_DIR', default=str(Path(tempfile.gettempdir()) / 'hospiplan-cache')),
+}}
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': f'django.contrib.auth.password_validation.{name}'} for name in (
@@ -107,8 +123,14 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 STATIC_URL = '/static/'
-STATIC_ROOT = BASE_DIR / 'frontend_dist'
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+# Interface compilée, présente seulement dans l'image Docker de production (Dockerfile.render)
+FRONTEND_DIST = BASE_DIR / 'frontend_dist'
+STATICFILES_DIRS = [FRONTEND_DIST] if FRONTEND_DIST.exists() else []
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
+}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LANGUAGE_CODE = 'fr-fr'
 TIME_ZONE = 'Africa/Casablanca'

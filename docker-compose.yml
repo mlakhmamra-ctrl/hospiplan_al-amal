@@ -1,16 +1,14 @@
-version: '3.8'
-
+# Les mots de passe viennent du fichier .env (modèle : .env.example).
 services:
   db:
     image: postgres:15-alpine
     container_name: hospiplan_db
-    restart: always
+    restart: unless-stopped
     environment:
       POSTGRES_DB: hospiplan
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Copiez .env.example en .env et choisissez DB_PASSWORD}
+    # Aucun port publié : seule l'API peut joindre la base
     volumes:
       - postgres_data:/var/lib/postgresql/data
       # Exécuté uniquement à la création du volume : crée les tables et les données de démo
@@ -28,35 +26,38 @@ services:
   backend:
     build: ./backend
     container_name: hospiplan_api
-    restart: always
+    restart: unless-stopped
     ports:
-      # Port 8000 is occupied by another local service on this machine.
-      - "8002:8000"
+      # Accessible depuis cet ordinateur seulement ; les visiteurs passent par l'interface
+      - "127.0.0.1:8002:8000"
     environment:
-      - DB_NAME=hospiplan
-      - DB_USER=postgres
-      - DB_PASSWORD=password
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DEBUG=True
-      - ALLOWED_HOSTS=localhost,127.0.0.1,backend
+      DB_NAME: hospiplan
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_HOST: db
+      DB_PORT: 5432
+      DEBUG: "False"
+      SECRET_KEY: ${SECRET_KEY:?Copiez .env.example en .env et choisissez SECRET_KEY}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      HTTPS: ${HTTPS:-True}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   frontend:
-    build:
-      context: ./frontend
-      args:
-        VITE_API_URL: /api
+    build: ./frontend
     container_name: hospiplan_ui
-    restart: always
+    restart: unless-stopped
     ports:
-      - "5173:80"
-    environment:
-      - VITE_API_URL=/api
+      - "5173:8080"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:

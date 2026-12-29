@@ -1,8 +1,12 @@
-django>=4.2
-djangorestframework>=3.15
-django-cors-headers>=4.3
-psycopg2-binary>=2.9
-python-decouple>=3.8
-dj-database-url>=2.2
-gunicorn>=23.0
-whitenoise>=6.8
+# Versions exactes : la même installation partout. Mise à jour : voir README, « Mettre à jour les bibliothèques ».
+asgiref==3.14.0
+dj-database-url==3.2.0
+Django==5.2.20
+django-cors-headers==4.9.0
+djangorestframework==3.18.3
+gunicorn==27.0.1
+packaging==26.4
+psycopg2-binary==2.9.13
+python-decouple==3.8
+sqlparse==0.6.1
+whitenoise==6.12.0

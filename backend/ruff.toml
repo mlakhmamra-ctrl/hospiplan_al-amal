@@ -1,0 +1,14 @@
+target-version = "py311"
+line-length = 120
+
+[lint]
+# Erreurs, imports, noms, pièges courants, code simplifiable et modernisable
+select = ["E", "F", "W", "I", "N", "B", "SIM", "UP", "C4", "DJ", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # le français utilise ’ – ×
+    "RUF012",   # attributs de classe de Django
+    "DJ001",    # colonnes imposées par le fichier SQL
+    "DJ008",    # tables de liaison
+    "UP017",    # timezone.utc reste explicite
+]
+exclude = ["api/migrations/*"]
