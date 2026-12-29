@@ -110,7 +110,12 @@ if HTTPS:
     SECURE_HSTS_SECONDS = 365 * 24 * 60 * 60
 
 # Compteur d'essais de connexion, partagé entre les processus du serveur
+# CACHE_TABLE : dans la base, quand l'hébergeur fait tourner plusieurs machines (Vercel).
+CACHE_TABLE = config('CACHE_TABLE', default='')
 CACHES = {'default': {
+    'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+    'LOCATION': CACHE_TABLE,
+} if CACHE_TABLE else {
     'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
     'LOCATION': config('CACHE_DIR', default=str(Path(tempfile.gettempdir()) / 'hospiplan-cache')),
 }}
