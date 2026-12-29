@@ -7,13 +7,23 @@ check_all_hard_constraints() appelle tout et lève une ValidationError
 avec la liste de toutes les violations détectées.
 """
 from datetime import date, datetime, time, timedelta, timezone
-from django.core.exceptions import ValidationError
-from django.db import models
-from .models import (
-    Staff, Shift, ShiftAssignment, Absence, Contract, StaffCertification,
-    ShiftRequiredCertification, Preference, Rule, CertificationDependency,
-)
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Q
+
+from .models import (
+    Absence,
+    Certification,
+    CertificationDependency,
+    Preference,
+    Rule,
+    Shift,
+    ShiftAssignment,
+    ShiftRequiredCertification,
+    Staff,
+    StaffCertification,
+)
 
 # ─────────────────────────────────────────────────────────────
 # Helpers
@@ -34,34 +44,30 @@ def on_days(field, first=None, last=None):
     return bounds
 
 
-def _get_rule_value(rule_type: str, ref_date: date = None) -> float | None:
+def in_force(ref_date: date, start: str, end: str) -> Q:
+    """Période sans fin, ou qui contient encore `ref_date`."""
+    return Q(**{f'{start}__lte': ref_date}) & (Q(**{f'{end}__isnull': True}) | Q(**{f'{end}__gte': ref_date}))
+
+
+def get_rule_value(rule_type: str, ref_date: date | None = None) -> float | None:
     """Lit une règle depuis la table `rule` (configurable)."""
     if ref_date is None:
         ref_date = date.today()
-    qs = Rule.objects.filter(
-        rule_type=rule_type,
-        valid_from__lte=ref_date,
-    ).filter(
-        valid_to__isnull=True
-    ) | Rule.objects.filter(
-        rule_type=rule_type,
-        valid_from__lte=ref_date,
-        valid_to__gte=ref_date,
-    )
-    rule = qs.order_by('-valid_from').first()
+    rule = Rule.objects.filter(
+        in_force(ref_date, 'valid_from', 'valid_to'), rule_type=rule_type).order_by('-valid_from').first()
     return float(rule.value) if rule else None
 
 
 def get_all_implied_certifications(cert_ids: list[int]) -> set[int]:
     """
-    Pour une liste d'IDs de certifs possédées, retourne l'ensemble 
+    Pour une liste d'IDs de certifs possédées, retourne l'ensemble
     incluant ces certifs et tous leurs prérequis (récursif).
     Ex: Si 'Réa Avancée' nécessite 'Réa de base', et que staff a 'Réa Avancée',
     cette fonction retourne les deux.
     """
     all_certs = set(cert_ids)
     to_check = list(cert_ids)
-    
+
     while to_check:
         current_id = to_check.pop()
         # On cherche les prérequis de cette certification (hiérarchie)
@@ -69,7 +75,7 @@ def get_all_implied_certifications(cert_ids: list[int]) -> set[int]:
         dependencies = CertificationDependency.objects.filter(
             parent_cert_id=current_id
         ).values_list('required_cert_id', flat=True)
-        
+
         for dep_id in dependencies:
             if dep_id not in all_certs:
                 all_certs.add(dep_id)
@@ -91,20 +97,13 @@ def check_staff_active(staff: Staff) -> tuple[bool, str]:
 # ─────────────────────────────────────────────────────────────
 def check_not_absent(staff: Staff, shift: Shift) -> tuple[bool, str]:
     shift_date = shift.start_datetime.date()
-    absence = Absence.objects.filter(
-        staff=staff,
-        start_date__lte=shift_date,
-    ).filter(
-        # actual_end_date si disponible, sinon expected_end_date
-        actual_end_date__gte=shift_date
-    ) | Absence.objects.filter(
-        staff=staff,
-        start_date__lte=shift_date,
-        actual_end_date__isnull=True,
-        expected_end_date__gte=shift_date,
-    )
-    if absence.exists():
-        ab = absence.first()
+    # actual_end_date si disponible, sinon expected_end_date
+    ab = Absence.objects.filter(
+        Q(actual_end_date__gte=shift_date)
+        | Q(actual_end_date__isnull=True, expected_end_date__gte=shift_date),
+        staff=staff, start_date__lte=shift_date,
+    ).select_related('absence_type').first()
+    if ab:
         return False, (
             f"{staff} est absent(e) du {ab.start_date} au "
             f"{ab.actual_end_date or ab.expected_end_date} ({ab.absence_type.name})."
@@ -115,18 +114,14 @@ def check_not_absent(staff: Staff, shift: Shift) -> tuple[bool, str]:
 # ─────────────────────────────────────────────────────────────
 # CD-03 : Chevauchement de créneaux
 # ─────────────────────────────────────────────────────────────
-def check_no_overlap(staff: Staff, shift: Shift,
-                     exclude_assignment_id: int | None = None) -> tuple[bool, str]:
-    qs = ShiftAssignment.objects.filter(
+def check_no_overlap(staff: Staff, shift: Shift) -> tuple[bool, str]:
+    overlapping = ShiftAssignment.objects.filter(
         staff=staff,
         shift__start_datetime__lt=shift.end_datetime,
         shift__end_datetime__gt=shift.start_datetime,
-    ).exclude(shift=shift)
-    if exclude_assignment_id:
-        qs = qs.exclude(id=exclude_assignment_id)
-
-    if qs.exists():
-        conflicting = qs.first().shift
+    ).exclude(shift=shift).select_related('shift__care_unit__service').first()
+    if overlapping:
+        conflicting = overlapping.shift
         return False, (
             f"{staff} est déjà affecté(e) à '{conflicting}' "
             f"({conflicting.start_datetime:%d/%m %H:%M}–{conflicting.end_datetime:%H:%M}), "
@@ -153,7 +148,7 @@ def check_certifications(staff: Staff, shift: Shift) -> tuple[bool, str]:
             staff=staff,
             obtained_date__lte=shift_date,
         ).filter(
-            models.Q(expiration_date__isnull=True) | models.Q(expiration_date__gt=shift_date)
+            Q(expiration_date__isnull=True) | Q(expiration_date__gt=shift_date)
         ).values_list('certification_id', flat=True)
     )
 
@@ -163,7 +158,6 @@ def check_certifications(staff: Staff, shift: Shift) -> tuple[bool, str]:
 
     missing_ids = set(required_ids) - all_owned_ids
     if missing_ids:
-        from .models import Certification
         missing_names = list(
             Certification.objects.filter(id__in=missing_ids).values_list('name', flat=True)
         )
@@ -177,7 +171,7 @@ def check_certifications(staff: Staff, shift: Shift) -> tuple[bool, str]:
 # ─────────────────────────────────────────────────────────────
 # CD-05 : Repos minimum entre deux gardes
 # ─────────────────────────────────────────────────────────────
-def required_rest_hours(shift_type, ref_date: date, get_rule=_get_rule_value) -> float:
+def required_rest_hours(shift_type, ref_date: date, get_rule=get_rule_value) -> float:
     """Repos dû après une garde de ce type (0 = aucun repos exigé, ex. astreinte)."""
     if shift_type.rest_hours_required == 0:
         return 0
@@ -284,17 +278,7 @@ def check_hard_preferences(staff: Staff, shift: Shift) -> tuple[bool, str]:
     shift_date = shift.start_datetime.date()
 
     hard_prefs = Preference.objects.filter(
-        staff=staff,
-        is_hard_constraint=True,
-        start_date__lte=shift_date,
-    ).filter(
-        end_date__isnull=True
-    ) | Preference.objects.filter(
-        staff=staff,
-        is_hard_constraint=True,
-        start_date__lte=shift_date,
-        end_date__gte=shift_date,
-    )
+        in_force(shift_date, 'start_date', 'end_date'), staff=staff, is_hard_constraint=True)
 
     violations = [
         msg for pref in hard_prefs if (msg := hard_preference_violation(pref, shift))
@@ -305,8 +289,7 @@ def check_hard_preferences(staff: Staff, shift: Shift) -> tuple[bool, str]:
 
 
 # ─────────────────────────────────────────────────────────────
-# CD-09 : Seuil maximal de personnel qualifié dans le service
-#          (contrôle que max_staff n'est pas encore atteint)
+# CD-09 : Effectif maximal de la garde
 # ─────────────────────────────────────────────────────────────
 def check_max_staff(staff: Staff, shift: Shift) -> tuple[bool, str]:
     if shift.max_staff is None:
@@ -323,8 +306,7 @@ def check_max_staff(staff: Staff, shift: Shift) -> tuple[bool, str]:
 # ─────────────────────────────────────────────────────────────
 # Point d'entrée unique
 # ─────────────────────────────────────────────────────────────
-def check_all_hard_constraints(staff: Staff, shift: Shift,
-                                exclude_assignment_id: int | None = None):
+def check_all_hard_constraints(staff: Staff, shift: Shift):
     """
     Vérifie toutes les contraintes dures.
     Lève django.core.exceptions.ValidationError avec la liste des violations.
@@ -332,7 +314,7 @@ def check_all_hard_constraints(staff: Staff, shift: Shift,
     checks = [
         check_staff_active(staff),
         check_not_absent(staff, shift),
-        check_no_overlap(staff, shift, exclude_assignment_id),
+        check_no_overlap(staff, shift),
         check_certifications(staff, shift),
         check_rest_period(staff, shift),
         check_weekly_hours(staff, shift),
@@ -344,3 +326,20 @@ def check_all_hard_constraints(staff: Staff, shift: Shift,
     violations = [msg for ok, msg in checks if not ok]
     if violations:
         raise ValidationError(violations)
+
+
+def assign(staff_id: int, shift_id: int) -> ShiftAssignment:
+    """
+    Vérifie les contraintes puis crée l'affectation.
+
+    Le soignant et la garde sont verrouillés : deux affectations simultanées ne
+    peuvent ni dépasser l'effectif maximal, ni placer deux fois la même personne.
+    """
+    with transaction.atomic():
+        staff = Staff.objects.select_for_update().get(pk=staff_id)
+        shift = Shift.objects.select_for_update(of=('self',)).select_related(
+            'shift_type', 'care_unit__service').get(pk=shift_id)
+        check_all_hard_constraints(staff, shift)
+        if ShiftAssignment.objects.filter(staff=staff, shift=shift).exists():
+            raise ValidationError(f"{staff} est déjà affecté(e) à cette garde.")
+        return ShiftAssignment.objects.create(staff=staff, shift=shift)

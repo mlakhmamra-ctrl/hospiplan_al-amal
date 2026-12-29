@@ -9,11 +9,16 @@ from rest_framework import generics, serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .absence_views import absence_conflicts
 from .models import (
-    Absence, AbsenceType, Enrollment, Staff, StaffCertification, Training, TrainingSession,
+    Absence,
+    AbsenceType,
+    Enrollment,
+    StaffCertification,
+    Training,
+    TrainingSession,
 )
-from .permissions import ALL_ROLES, MANAGERS, SOIGNANT, get_role, visible_to
-from .views import absence_conflicts
+from .permissions import ALL_ROLES, MANAGERS, SOIGNANT, get_role, require_staff, visible_to
 
 REQUESTED, CONFIRMED = Enrollment.REQUESTED, Enrollment.CONFIRMED
 
@@ -288,6 +293,7 @@ class EnrollmentListCreate(generics.ListCreateAPIView):
         serializer.is_valid(raise_exception=True)
         session = lock_planned_session(serializer.validated_data['session'].pk)
         staff = serializer.validated_data['staff']
+        require_staff(request.user, staff.id)
         if not staff.is_active:
             fail(f'{staff} est inactif(ve).')
         if session.enrollments.filter(staff=staff).exists():
@@ -311,6 +317,7 @@ class EnrollmentDestroy(generics.DestroyAPIView):
 
     @transaction.atomic
     def perform_destroy(self, instance):
+        require_staff(self.request.user, instance.staff_id)
         lock_planned_session(instance.session_id)
         if get_role(self.request.user) == SOIGNANT and instance.status != REQUESTED:
             fail("Seule une demande en attente peut être annulée. Contactez votre cadre de santé.")
@@ -325,6 +332,7 @@ class EnrollmentDecision(APIView):
     @transaction.atomic
     def post(self, request, pk):
         enrollment = get_object_or_404(Enrollment.objects.select_related('staff'), pk=pk)
+        require_staff(request.user, enrollment.staff_id)
         session = lock_planned_session(enrollment.session_id)
         enrollment.refresh_from_db()
         if enrollment.status == CONFIRMED:

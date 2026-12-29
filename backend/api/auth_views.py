@@ -138,7 +138,7 @@ class AccountSerializer(serializers.Serializer):
         try:
             validate_password(value, self.instance)
         except DjangoValidationError as exc:
-            raise serializers.ValidationError(exc.messages)
+            raise serializers.ValidationError(exc.messages) from exc
         return value
 
     def validate(self, attrs):

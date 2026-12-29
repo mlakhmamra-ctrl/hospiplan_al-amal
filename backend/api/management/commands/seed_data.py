@@ -5,8 +5,19 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from api.models import (
-    CareUnit, Contract, ContractType, Role, Service, Shift, ShiftType,
-    Certification, Staff, StaffRole, StaffServiceAssignment, Training, TrainingSession,
+    CareUnit,
+    Certification,
+    Contract,
+    ContractType,
+    Role,
+    Service,
+    Shift,
+    ShiftType,
+    Staff,
+    StaffRole,
+    StaffServiceAssignment,
+    Training,
+    TrainingSession,
 )
 
 SERVICE = 'Chirurgie'
@@ -78,8 +89,7 @@ class Command(BaseCommand):
         new_shifts = 0
         for offset in range(7):
             for shift_type, hour in ((day, 7), (night, 23)):
-                start = timezone.make_aware(
-                    datetime.combine(monday + timedelta(days=offset), time(hour)))
+                start = datetime.combine(monday + timedelta(days=offset), time(hour))
                 _, created = Shift.objects.get_or_create(
                     care_unit=unit, shift_type=shift_type, start_datetime=start,
                     defaults={'end_datetime': start + timedelta(hours=8), 'min_staff': 2, 'max_staff': 3})

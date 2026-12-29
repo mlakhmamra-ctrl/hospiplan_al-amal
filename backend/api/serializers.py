@@ -1,41 +1,28 @@
+"""Conversion des modèles en JSON et validation des données reçues."""
+from datetime import UTC
+
+from django.db import transaction
 from rest_framework import serializers
+
 from .models import (
-    Staff, Role, ContractType, Contract,
-    Certification, StaffCertification,
-    Service, CareUnit,
-    ShiftType, Shift, ShiftRequiredCertification, ShiftAssignment,
-    AbsenceType, Absence, PatientLoad, StaffLoan, Rule,
+    Absence,
+    AbsenceType,
+    CareUnit,
+    Certification,
+    Contract,
+    ContractType,
+    Role,
+    Rule,
+    Service,
+    Shift,
+    ShiftAssignment,
+    ShiftRequiredCertification,
+    ShiftType,
+    Staff,
+    StaffCertification,
+    StaffRole,
+    StaffServiceAssignment,
 )
-from django.db import connection, transaction
-
-
-# ─── Helpers ───────────────────────────────────────────────────
-
-def get_roles_for_staff(staff_id):
-    """Requête directe sans passer par le modèle StaffRole (clé composite)."""
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT r.name FROM role r "
-            "JOIN staff_role sr ON r.id = sr.role_id "
-            "WHERE sr.staff_id = %s",
-            [staff_id]
-        )
-        return [row[0] for row in cursor.fetchall()]
-
-
-def get_service_for_staff(staff_id):
-    """Service actuel du soignant."""
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT s.name FROM service s "
-            "JOIN staff_service_assignment ssa ON s.id = ssa.service_id "
-            "WHERE ssa.staff_id = %s AND ssa.end_date IS NULL "
-            "LIMIT 1",
-            [staff_id]
-        )
-        row = cursor.fetchone()
-        return row[0] if row else None
-
 
 # ─── Serializers simples ───────────────────────────────────────
 
@@ -107,8 +94,14 @@ class AbsenceTypeSerializer(serializers.ModelSerializer):
 
 # ─── Staff ─────────────────────────────────────────────────────
 
-class StaffListSerializer(serializers.ModelSerializer):
-    roles           = serializers.SerializerMethodField()
+class StaffRolesMixin(serializers.Serializer):
+    roles = serializers.SerializerMethodField()
+
+    def get_roles(self, obj):
+        return [link.role.name for link in obj.staffrole_set.all()]
+
+
+class StaffListSerializer(StaffRolesMixin, serializers.ModelSerializer):
     service         = serializers.SerializerMethodField()
     active_contract = serializers.SerializerMethodField()
 
@@ -117,26 +110,25 @@ class StaffListSerializer(serializers.ModelSerializer):
         fields = ['id', 'first_name', 'last_name', 'email', 'phone',
                   'is_active', 'hire_date', 'roles', 'service', 'active_contract']
 
-    def get_roles(self, obj):
-        return get_roles_for_staff(obj.id)
+    @staticmethod
+    def with_related(queryset):
+        """Charge rôles, services et contrats en trois requêtes, quel que soit le nombre de soignants."""
+        return queryset.prefetch_related(
+            'staffrole_set__role', 'service_assignments__service', 'contracts__contract_type')
 
     def get_service(self, obj):
-        return get_service_for_staff(obj.id)
+        """Service actuel du soignant."""
+        return next((a.service.name for a in obj.service_assignments.all() if a.end_date is None), None)
 
     def get_active_contract(self, obj):
-        c = obj.contracts.filter(
-            end_date__isnull=True
-        ).select_related('contract_type').first()
-        if c:
-            return {
-                'type': c.contract_type.name,
-                'workload_percent': c.workload_percent
-            }
-        return None
+        contract = next((c for c in obj.contracts.all() if c.end_date is None), None)
+        return contract and {
+            'type': contract.contract_type.name,
+            'workload_percent': contract.workload_percent,
+        }
 
 
-class StaffDetailSerializer(serializers.ModelSerializer):
-    roles          = serializers.SerializerMethodField()
+class StaffDetailSerializer(StaffRolesMixin, serializers.ModelSerializer):
     certifications = StaffCertificationSerializer(many=True, read_only=True)
     contracts      = ContractSerializer(many=True, read_only=True)
 
@@ -147,9 +139,6 @@ class StaffDetailSerializer(serializers.ModelSerializer):
                   'roles', 'certifications', 'contracts']
         read_only_fields = ['created_at']
 
-    def get_roles(self, obj):
-        return get_roles_for_staff(obj.id)
-
 
 class StaffWriteSerializer(serializers.ModelSerializer):
     class Meta:
@@ -158,9 +147,66 @@ class StaffWriteSerializer(serializers.ModelSerializer):
                   'is_active', 'hire_date']
 
 
+class StaffRoleWriteSerializer(serializers.Serializer):
+    """
+    Serializer explicite : staff_role a une clé composite (staff, role) que
+    ModelSerializer ne sait pas gérer.
+    """
+    staff = serializers.PrimaryKeyRelatedField(queryset=Staff.objects.all())
+    role = serializers.PrimaryKeyRelatedField(queryset=Role.objects.all())
+
+    def validate(self, attrs):
+        if StaffRole.objects.filter(**attrs).exists():
+            raise serializers.ValidationError({'detail': 'Ce soignant a déjà ce rôle.'})
+        return attrs
+
+    def create(self, validated_data):
+        # bulk_create force un INSERT : save() écraserait un autre rôle du soignant
+        return StaffRole.objects.bulk_create([StaffRole(**validated_data)])[0]
+
+    def to_representation(self, instance):
+        return {'staff': instance.staff_id, 'role': instance.role_id}
+
+
+class ContractWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Contract
+        fields = ['staff', 'contract_type', 'start_date', 'end_date', 'workload_percent']
+
+
+class ServiceAssignmentWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StaffServiceAssignment
+        fields = ['staff', 'service', 'start_date', 'end_date']
+
+
+class StaffCertificationWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StaffCertification
+        fields = ['id', 'staff', 'certification', 'obtained_date', 'expiration_date']
+
+    def validate(self, attrs):
+        def value(name):
+            return attrs.get(name, getattr(self.instance, name, None))
+
+        if value('expiration_date') and value('expiration_date') <= value('obtained_date'):
+            raise serializers.ValidationError({'expiration_date': "L'expiration doit être postérieure à l'obtention."})
+        others = StaffCertification.objects.filter(
+            staff=value('staff'), certification=value('certification'))
+        if not self.instance and others.exists():
+            raise serializers.ValidationError({'detail': 'Ce soignant a déjà cette certification : renouvelez-la.'})
+        return attrs
+
+
 # ─── Shift ─────────────────────────────────────────────────────
 
-class ShiftListSerializer(serializers.ModelSerializer):
+class ShiftHoursMixin(serializers.Serializer):
+    """Heures de l'hôpital, lues et écrites sans conversion de fuseau (voir WallClockField)."""
+    start_datetime = serializers.DateTimeField(default_timezone=UTC)
+    end_datetime = serializers.DateTimeField(default_timezone=UTC)
+
+
+class ShiftListSerializer(ShiftHoursMixin, serializers.ModelSerializer):
     care_unit_name  = serializers.CharField(
         source='care_unit.name', read_only=True)
     service_name    = serializers.CharField(
@@ -193,7 +239,7 @@ class ShiftListSerializer(serializers.ModelSerializer):
         ]
 
 
-class ShiftWriteSerializer(serializers.ModelSerializer):
+class ShiftWriteSerializer(ShiftHoursMixin, serializers.ModelSerializer):
     required_certification_ids = serializers.PrimaryKeyRelatedField(
         queryset=Certification.objects.all(), many=True, write_only=True, required=False)
 
@@ -201,6 +247,17 @@ class ShiftWriteSerializer(serializers.ModelSerializer):
         model = Shift
         fields = ['care_unit', 'shift_type', 'start_datetime',
                   'end_datetime', 'min_staff', 'max_staff', 'required_certification_ids']
+
+    def validate(self, attrs):
+        def value(name):
+            stored = getattr(self.instance, name, None)
+            return attrs.get(name, stored.replace(tzinfo=UTC) if hasattr(stored, 'tzinfo') else stored)
+
+        if value('end_datetime') <= value('start_datetime'):
+            raise serializers.ValidationError({'end_datetime': 'La fin doit être après le début.'})
+        if value('max_staff') is not None and value('max_staff') < (value('min_staff') or 1):
+            raise serializers.ValidationError({'max_staff': "L'effectif maximal est inférieur au minimum."})
+        return attrs
 
     def _set_certifications(self, shift, certifications):
         ShiftRequiredCertification.objects.filter(shift=shift).delete()
@@ -278,28 +335,6 @@ class AbsenceSerializer(serializers.ModelSerializer):
 
 
 # ─── Divers ────────────────────────────────────────────────────
-
-class PatientLoadSerializer(serializers.ModelSerializer):
-    care_unit_name = serializers.CharField(
-        source='care_unit.name', read_only=True)
-
-    class Meta:
-        model = PatientLoad
-        fields = '__all__'
-
-
-class StaffLoanSerializer(serializers.ModelSerializer):
-    from_service_name = serializers.CharField(
-        source='from_service.name', read_only=True)
-    to_service_name   = serializers.CharField(
-        source='to_service.name',   read_only=True)
-    staff_name        = serializers.CharField(
-        source='staff.__str__',     read_only=True)
-
-    class Meta:
-        model = StaffLoan
-        fields = '__all__'
-
 
 class RuleSerializer(serializers.ModelSerializer):
     class Meta:

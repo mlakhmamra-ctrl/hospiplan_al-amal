@@ -1,6 +1,25 @@
+from datetime import UTC, datetime
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+
+
+class WallClockField(models.DateTimeField):
+    """
+    Heure affichée à l'horloge de l'hôpital, dans une colonne SQL sans fuseau.
+    7 h reste 7 h, même quand le décalage du Maroc change : aucune conversion.
+    """
+
+    def get_prep_value(self, value):
+        value = self.to_python(value) if not hasattr(value, 'resolve_expression') else value
+        if isinstance(value, datetime) and value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return super().get_prep_value(value)
+
+    def deconstruct(self):
+        name, _, args, kwargs = super().deconstruct()
+        return name, 'django.db.models.DateTimeField', args, kwargs   # rien à migrer
 
 
 class Staff(models.Model):
@@ -136,11 +155,7 @@ class StaffCertification(models.Model):
         db_table = 'staff_certification'
 
     def is_valid_on(self, date):
-        if self.obtained_date > date:
-            return False
-        if self.expiration_date and self.expiration_date <= date:
-            return False
-        return True
+        return self.obtained_date <= date and (not self.expiration_date or self.expiration_date > date)
 
 
 class Service(models.Model):
@@ -222,8 +237,8 @@ class Shift(models.Model):
     care_unit      = models.ForeignKey(CareUnit,  on_delete=models.CASCADE,
                                        related_name='shifts')
     shift_type     = models.ForeignKey(ShiftType, on_delete=models.CASCADE)
-    start_datetime = models.DateTimeField()
-    end_datetime   = models.DateTimeField()
+    start_datetime = WallClockField()
+    end_datetime   = WallClockField()
     min_staff      = models.IntegerField(default=1)
     max_staff      = models.IntegerField(null=True, blank=True)
 
